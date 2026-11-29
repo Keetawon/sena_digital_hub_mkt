@@ -344,7 +344,7 @@ def test_private_first_draft_preview_survives_approved_only_publication(permissi
             await db.execute("insert into staging.rem_brands(rem_brand_id,brand_name_rem,source_updated_at,source_fingerprint) values($1,'Synthetic preview brand',now(),repeat('6',64))", rem_id)
             brand = await db.fetchrow("insert into hub.brands(rem_brand_id,public_name) values($1,'{\"th\":\"First draft brand\"}') returning id,public_brand_id", rem_id)
             ref = brand['public_brand_id']
-            saved = await call(db, ids['editor'], "select hub.save_content_section('brand',$1,'section.project_intro',0,$2)", ref,
+            saved = await call(db, ids['editor'], "select hub.save_content_section('brand',$1,'section.brand_concept',0,$2)", ref,
                                {'body': {'th': 'First draft narrative'}, 'ai_exposure': 'web_only'})
             assert not await db.fetchval("select exists(select 1 from hub.web_pages where page_type='brand' and entity_ref=$1)", ref)
             before = await db.fetchrow('select (select count(*) from audit.change_log) audits,(select count(*) from hub.web_pages) pages')

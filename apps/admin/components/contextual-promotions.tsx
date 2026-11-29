@@ -7,7 +7,7 @@ import { request } from "./hub-request";
 import { contentDate, errorMessage } from "./content-common";
 import { workspaceApi, workspaceHref, workspaceName, workspaceText as text, type LocalizedName, type WorkspaceTarget } from "@/lib/unified-workspace";
 import "./promotions-workspace.css";
-import { benefitText, promotionTiers, type BenefitItem, type PromotionTier } from "./promotion-types";
+import { benefitText, promotionAudiences as audiences, promotionTiers, type BenefitItem, type PromotionTier } from "./promotion-types";
 
 export type PromotionContext = { kind: "project" | "brand" | "project_group" | "corporate"; owning_project_group_id?: string | null; ref: string; phase?: string | null; project_id: string | null; owning_brand_id: string | null };
 export type PromotionSuggestion = { id: string; source: "website" | "km"; source_url: string | null; captured_at: string | null; flags: { likely_expired: boolean; undated: boolean; not_a_promotion: boolean }; text: { title: string; summary: string; conditions_public: string } };
@@ -26,7 +26,6 @@ type Listing = { items: PromotionRow[]; total: number; context: PromotionContext
 export type PromotionSummary = { ending_soon: number; banner_missing: number; invalid_price_count: number; invalid_prices: { id: string; label: LocalizedName; target: WorkspaceTarget }[] };
 const groups = { active: text.promotion_active, in_review: text.promotion_review, draft: text.promotion_draft, expired: text.promotion_expired };
 const filters = { all: text.all, ...groups, ending_soon: text.promotion_ending_seven_days, banner_missing: text.promotion_missing_banner_rights };
-const audiences: Record<string, string> = { general: text.promotion_audience_general, investor: text.promotion_audience_investor, livnex: text.promotion_audience_livnex };
 
 export function promotionEditorHref(context: PromotionContext, promotion = "new", extra: Record<string, string> = {}) {
   const query = new URLSearchParams({ promotion, context_kind: context.kind, context_ref: context.ref, ...extra });

@@ -10,13 +10,13 @@ import { contentDate, errorMessage, sectionLabel } from "./content-common";
 import { useContentLocation } from "./content-operations-shared";
 import { ProjectDetail, type ProjectTab } from "./hub-admin";
 import { BrandDetail } from "./brand-admin";
-import { ProjectContentWorkspace } from "./project-content-workspace";
+import { ProjectContentWorkspace, projectContentCategory } from "./project-content-workspace";
 import { ProjectMediaWorkspace } from "./project-media-workspace";
 import { WebsiteContentSources } from "./website-content-sources";
 import { FaqWorkspace } from "./faq-workspace";
 import type { QuestionBank } from "./faq-bank";
 import { BusinessWorkspace } from "./business-workspace";
-import { ScopeKmWorkspace } from "./km-hubs";
+import { comparePhaseMembers, ScopeKmWorkspace } from "./km-hubs";
 import { ContentBuNotices } from "./content-bu-notices";
 import { ExposureChip } from "./content-exposure";
 import { SavedContentSubmission } from "./content-workflow";
@@ -35,15 +35,6 @@ const levelHubMeta: Record<WorkspaceLevel, { badge: string; hubLabel: string; hu
   project_group: { badge: "กลุ่มโครงการ", hubLabel: "KM กลุ่มโครงการ", hubHref: "/website?view=groups", hubCap: "groups" },
   project: { badge: "โครงการ", hubLabel: "KM โครงการ", hubHref: "/website?view=projects", hubCap: "projects" },
   unit_type: { badge: "แบบที่อยู่อาศัย", hubLabel: "KM โครงการ", hubHref: "/website?view=projects", hubCap: "projects" },
-};
-const tabFlowDescriptions: Record<WorkspaceTab, string> = {
-  overview: "สรุปความครบ งานค้าง และการแก้ไขล่าสุดก่อนเผยแพร่",
-  data: "กรอกเนื้อหาหลัก จุดขาย ข้อเท็จจริง ช่องทางติดต่อ และคำแปล",
-  "unit-types": "จัดการแบบที่อยู่อาศัย แปลนห้อง และราคาเริ่มต้น",
-  promotions: "ผูกแคมเปญและโปรโมชันที่ใช้กับขอบเขตนี้",
-  media: "ตรวจสิทธิ์ภาพบังคับขึ้นเว็บ คลังรูปส่วนกลาง และคลิป 360°",
-  faq: "ตอบคำถามมาตรฐานและตรวจคำตอบที่สืบทอดจากระดับบน",
-  history: "ตรวจสอบประวัติการอนุมัติ เปรียบเทียบเวอร์ชัน และส่งคิวเผยแพร่",
 };
 function ItemLinks({ items }: { items: OverviewItem[] }) {
   return <ul className="workspace-items">{items.map((item, index) => <li key={item.code + index}>
@@ -93,7 +84,7 @@ export function EntityWorkspace({ level, id, role }: { level: WorkspaceLevel; id
   const location = useContentLocation(primaryDirty || editing || suggestionEditing || headerBusy), root = useRef<HTMLDivElement>(null);
   const [legacyHistoryOpen, setLegacyHistoryOpen] = useState(false);
   const [showAllMembers, setShowAllMembers] = useState(false);
-  const phase = location.params.get("phase"), section = location.params.get("section"), queryTab = location.params.get("tab");
+  const phase = level === "project" || level === "unit_type" ? location.params.get("phase") : null, section = location.params.get("section"), queryTab = location.params.get("tab");
   const path = workspaceApi(level, id) + (phase ? "?phase=" + encodeURIComponent(phase) : "");
   const activeIdentity = path + authority, active = useRef(activeIdentity); active.current = activeIdentity;
   const refreshSummary = useCallback(async () => {
@@ -123,7 +114,8 @@ export function EntityWorkspace({ level, id, role }: { level: WorkspaceLevel; id
     && (level !== "brand" || permissions.can("brands"))
     && ((level !== "project_group" && level !== "corporate") || permissions.can("knowledge"));
   const tabs = workspaceTabs.filter(tab => (data?.tabs.includes(tab) || (tab === "data" && scopeKmEnabled)) && (tab !== "promotions" || canViewContextualPromotions));
-  const tab = tabs.includes(queryTab as WorkspaceTab) ? queryTab as WorkspaceTab : tabs[0] ?? "overview";
+  const requestedTab = queryTab ?? (level === "project" && projectContentCategory(section) ? "data" : null);
+  const tab = tabs.includes(requestedTab as WorkspaceTab) ? requestedTab as WorkspaceTab : tabs[0] ?? "overview";
   const heldQuestionKeys = JSON.stringify([...new Set(data?.overview.tasks.filter(item => item.state === "hold" && item.target.tab === "faq" && item.target.question_key).map(item => item.target.question_key) ?? [])].sort());
   const pendingQuestionKey = tab === "overview" && section !== "preview" && dataIdentity === activeIdentity && permissions.can("knowledge") && heldQuestionKeys !== "[]"
     ? JSON.stringify([activeIdentity, heldQuestionKeys, inventoryRevision, retry]) : "";
@@ -150,7 +142,8 @@ export function EntityWorkspace({ level, id, role }: { level: WorkspaceLevel; id
         targetCluster ? "#website-suggestion-" + CSS.escape(targetCluster) : "",
       ].filter(Boolean);
       const scope = targetItem ? container.querySelector<HTMLElement>(`[data-workspace-item="${CSS.escape(targetItem)}"]`) ?? container : container;
-      const candidates = selectors.flatMap(selector => Array.from(scope.querySelectorAll<HTMLElement>(selector)));
+      const candidates = selectors.flatMap(selector => scope.matches(selector)
+        ? [scope, ...scope.querySelectorAll<HTMLElement>(selector)] : Array.from(scope.querySelectorAll<HTMLElement>(selector)));
       for (const candidate of candidates) { let details = candidate.closest("details"); while (details) { details.open = true; details = details.parentElement?.closest("details") ?? null; } }
       const element = candidates.find(element => element.getClientRects().length > 0) ?? (scope !== container && scope.getClientRects().length ? scope as HTMLElement : null);
       if (!element) return;
@@ -178,9 +171,8 @@ export function EntityWorkspace({ level, id, role }: { level: WorkspaceLevel; id
       ? workspaceQuestionLabel(item.label, data.phases.find(phase => phase.rem_project_id === item.target.phase)?.name ?? projectName) : item.label,
     questionPending: Boolean(item.state === "hold" && item.target.tab === "faq" && item.target.question_key && pendingQuestions?.key === pendingQuestionKey && pendingQuestions.questions.includes(item.target.question_key)),
   }));
-  const primaryTab = tab === "unit-types" ? "models" : tab === "media" ? "media" : tab === "history" ? "versions" : section === "supplementary" ? "extra" : "content";
-  const showPrimary = tab === "unit-types" || tab === "history" || tab === "data" && (!section || ["identity", "supplementary"].includes(section)) || tab === "media" && (section === "canonical" || level === "brand");
-  const primary = <></>;
+  const primaryTab = tab === "unit-types" ? "models" : tab === "media" ? "media" : tab === "history" ? "versions" : section === "supplementary" || section === "website" ? "extra" : "content";
+  const showPrimary = tab === "unit-types" || tab === "history" || tab === "data" && (level === "brand" || !section || ["identity", "supplementary", "website"].includes(section)) || tab === "media" && (section === "canonical" || level === "brand");
   function editorTab(next: ProjectTab) {
     const target: Record<ProjectTab, { tab: WorkspaceTab; section: string | null }> = { content: { tab: "data", section: "identity" }, extra: { tab: "data", section: "supplementary" }, media: { tab: "media", section: "canonical" }, models: { tab: "unit-types", section: null }, versions: { tab: "history", section: null } };
     if (next === "versions") setLegacyHistoryOpen(true);
@@ -197,11 +189,9 @@ export function EntityWorkspace({ level, id, role }: { level: WorkspaceLevel; id
     ? permissions.can("projects") || permissions.can("knowledge")
     : permissions.can(hubMeta.hubCap);
   const requiredMissingCount = data.overview.readiness.required.length;
-  const activeTabIndex = tabs.indexOf(tab);
-  const prevTab = activeTabIndex > 0 ? tabs[activeTabIndex - 1] : null;
-  const nextTab = activeTabIndex >= 0 && activeTabIndex < tabs.length - 1 ? tabs[activeTabIndex + 1] : null;
   const navLocked = primaryDirty || primaryBusy || editing || suggestionEditing || headerBusy;
-  const visibleMembers = showAllMembers ? data.phases : data.phases.slice(0, 8);
+  const members = level === "project_group" ? [...data.phases].sort(comparePhaseMembers) : data.phases;
+  const visibleMembers = showAllMembers ? members : members.slice(0, 8);
   return <div className="unified-workspace" ref={root}>
     <header className="workspace-heading">
       <div className="workspace-heading-main">
@@ -217,7 +207,7 @@ export function EntityWorkspace({ level, id, role }: { level: WorkspaceLevel; id
         <h1>{workspaceName(data.entity.name)}</h1>
         <div className="workspace-meta-strip">
           <span className="km-status-badge">{hubMeta.badge}</span>
-          <span className="km-code-badge">{data.selected_phase ? `REM: ${data.selected_phase}` : data.entity.scope_id}</span>
+          {(level === "project" || level === "unit_type") && data.selected_phase && <span className="km-code-badge">รหัสโครงการ {data.selected_phase}</span>}
           {tabs.includes("overview") && (
             <span className={`km-status-badge ${requiredMissingCount === 0 ? "is-ready" : "is-warning"}`}>
               {requiredMissingCount === 0 ? "ข้อมูลจำเป็นครบ ✓" : `ยังขาดข้อมูลจำเป็น ${requiredMissingCount} รายการ`}
@@ -229,7 +219,7 @@ export function EntityWorkspace({ level, id, role }: { level: WorkspaceLevel; id
         </div>
       </div>
       <div className="workspace-heading-controls">
-        {data.phases.length > 1 && <label className="content-input workspace-phase-picker">{text.phase}<select disabled={primaryBusy || suggestionEditing || headerBusy} value={data.selected_phase ?? ""} onChange={event => location.navigate({ phase: event.target.value, field: null, item: null, faq: null, cluster: null, unit_type: null })}>{data.phases.map(item => <option key={item.rem_project_id} value={item.rem_project_id}>{workspaceName(item.name)} · {item.rem_project_id}</option>)}</select></label>}
+        {level === "project" && data.phases.length > 1 && <label className="content-input workspace-phase-picker">สลับเฟสในกลุ่มเดียวกัน<select disabled={primaryBusy || suggestionEditing || headerBusy} value={data.selected_phase ?? ""} onChange={event => location.navigate({ phase: event.target.value, field: null, item: null, faq: null, cluster: null, unit_type: null })}>{data.phases.map(item => <option key={item.rem_project_id} value={item.rem_project_id}>{workspaceName(item.name)} · {item.rem_project_id}</option>)}</select></label>}
         <SavedContentSubmission scope={{ level, id, phase: level === "project" || level === "unit_type" ? data.selected_phase : null }} revision={inventoryRevision}
           disabled={primaryDirty || primaryBusy || editing || suggestionEditing} onBusyChange={setHeaderBusy} onChanged={submitted}
           onExposureChanged={() => { setEditorRevision(value => value + 1); onWorkflowChanged(); }} />
@@ -256,7 +246,7 @@ export function EntityWorkspace({ level, id, role }: { level: WorkspaceLevel; id
         <div className="km-card-top">
           <div>
             <p className="km-member-title">
-              {level === "project_group" ? `โครงการสมาชิกและเฟสในกลุ่มนี้ (${data.phases.length} เฟส REM)` : `โครงการที่เข้าร่วมโปรแกรมนี้ (${data.phases.length} โครงการ)`}
+              {level === "project_group" ? `โครงการสมาชิกและเฟสในกลุ่มนี้ (${data.phases.length} เฟส)` : `โครงการที่เข้าร่วมโปรแกรมนี้ (${data.phases.length} โครงการ)`}
             </p>
             <p className="workspace-member-note">
               {level === "project_group"
@@ -289,11 +279,11 @@ export function EntityWorkspace({ level, id, role }: { level: WorkspaceLevel; id
       if (primaryPending || suggestionEditing || headerBusy || !direction && !["Home", "End"].includes(event.key)) return; event.preventDefault();
       const next = tabs[event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (index + direction + tabs.length) % tabs.length];
       if (chooseTab(next)) document.getElementById("workspace-tab-" + next)?.focus();
-    }}><span className="workspace-tab-step" aria-hidden="true">{index + 1}</span><span>{tabLabels[value]}</span></button>)}</nav>
+    }}>{tabLabels[value]}</button>)}</nav>
     <div key={editorRevision} inert={headerBusy} id={`workspace-panel-${tab}`} role="tabpanel" aria-labelledby={`workspace-tab-${tab}`} tabIndex={-1}>
       {tab === "overview" && (section === "preview" ? <><div className="workspace-preview-toolbar"><button type="button" className="button secondary" onClick={() => location.navigate({ section: null })}>← กลับหน้าภาพรวม</button></div><PagePreview endpoint={webPage && sourceVersion ? `v1/admin/web/pages/${encodeURIComponent(webPage)}/versions/${encodeURIComponent(sourceVersion)}?locale=th` : `${workspaceApi(level, id)}/preview?locale=th${data.selected_phase ? "&phase=" + encodeURIComponent(data.selected_phase) : ""}`} /></> : <>
         <div className="workspace-overview-bar">
-          <p className="workspace-overview-lead">{tabFlowDescriptions.overview}</p>
+          <p className="workspace-overview-lead">ความพร้อมของข้อมูล งานที่ต้องติดตาม และการเปลี่ยนแปลงล่าสุด</p>
           <div className="workspace-overview-actions">
             {tabs.includes("data") && (
               <button type="button" className="button primary" disabled={navLocked} onClick={() => chooseTab("data")}>
@@ -306,12 +296,16 @@ export function EntityWorkspace({ level, id, role }: { level: WorkspaceLevel; id
         {(level === "project" || level === "brand" || level === "project_group" || level === "corporate") && canViewContextualPromotions && <PromotionOverview summary={data.overview.promotions} level={level} id={id} phase={level === "project" ? data.selected_phase : null} />}
         <div className="workspace-overview"><Items title={text.readiness} emptyLabel={text.readiness_empty} items={[...data.overview.readiness.required.map(item => ({ ...item, priority: "required" as const })), ...data.overview.readiness.recommended.map(item => ({ ...item, priority: "recommended" as const }))]} /><Items title={text.tasks} emptyLabel={text.tasks_empty} items={tasks} hint={level === "project" ? text.project_tasks_hint : undefined} /><section className="workspace-panel" aria-label={text.since_publication}><h2>{text.since_publication}</h2>{data.overview.changes_since_publication.length ? <ContentTimeline compact items={data.overview.changes_since_publication.slice(0, 5)} /> : <p>{text.since_publication_empty}</p>}<Link prefetch={false} className="workspace-history-link" href={workspaceHref({ level, id, tab: "history" })}>{text.view_history}</Link></section></div>
       </>)}
-      {tab === "data" && <>{data.sections.some(item => item.tab === "data") && <nav className="workspace-section-states" aria-label={text.data}>{data.sections.filter(item => item.tab === "data").map(item => <Link prefetch={false} key={item.key} className={section === item.target.section || (!section && item.key === "identity") ? "is-current" : undefined} href={workspaceHref(item.target)}>{workspaceName(item.label ?? sectionLabel(item.key))} <ExposureChip exposure={item.ai_exposure} /> · {text[item.state as keyof typeof text] ?? item.state}{item.suggestion_count > 0 && <> · {text.suggestions} {item.suggestion_count}</>}</Link>)}</nav>}
-        {publicProject ? <ProjectContentWorkspace projectId={publicProject} embedded primary={primary} supplementary={primary} navigationBlocked={primaryBusy} navigationPending={primaryPending} onEditingChange={setEditing} onWorkflowChanged={onWorkflowChanged} />
-          : level === "brand" ? <ProjectContentWorkspace brandId={id} embedded primary={primary} onEditingChange={setEditing} onWorkflowChanged={onWorkflowChanged} />
+      {tab === "data" && <>{data.sections.some(item => item.tab === "data") && <details className="workspace-section-status"><summary>ดูสถานะรายหมวดและข้อเสนอจากเว็บไซต์เดิม</summary><div className="workspace-section-states">{data.sections.filter(item => item.tab === "data").map(item => <Link prefetch={false} key={item.key} className={section === item.target.section || (!section && item.key === "identity") ? "is-current" : undefined} href={workspaceHref(item.target)}>{workspaceName(item.label ?? sectionLabel(item.key))} <ExposureChip exposure={item.ai_exposure} /> · {text[item.state as keyof typeof text] ?? item.state}{item.suggestion_count > 0 && <> · {text.suggestions} {item.suggestion_count}</>}</Link>)}</div></details>}
+        {publicProject ? <ProjectContentWorkspace projectId={publicProject} navigationBlocked={primaryBusy || primaryDirty} navigationPending={primaryPending} onEditingChange={setEditing} onWorkflowChanged={onWorkflowChanged} />
           : level === "business" && permissions.can("knowledge") ? <BusinessWorkspace code={id} onEditingChange={businessEditing} onWorkflowChanged={onWorkflowChanged} />
           : (level === "corporate" || level === "project_group" || level === "programme") && permissions.can("knowledge") ? <ScopeKmWorkspace scopeType={level} scopeId={id} onEditingChange={businessEditing} onWorkflowChanged={onWorkflowChanged} /> : null}
       </>}
+      {tab === "unit-types" && projectSource && <section className="workspace-panel" aria-label="แบบบ้านและแบบห้องของโครงการ">
+        <h2>แบบขายบนเว็บไซต์และรหัสแบบอ้างอิง</h2>
+        <p><strong>แบบขายบนเว็บไซต์</strong> คือชื่อแบบบ้านหรือแบบห้องที่ลูกค้าเห็น พร้อมรายละเอียดและแปลนที่ทีมการตลาดเลือกใช้</p>
+        <p><strong>รหัสแบบอ้างอิงจาก REM</strong> ใช้จับคู่แบบขายกับข้อมูลต้นทาง แบบขายหนึ่งแบบอาจเชื่อมกับรหัสอ้างอิงได้หลายรหัส</p>
+      </section>}
       {tab === "media" && projectSource && <div inert={suggestionEditing}>
         <div className="workspace-media-modes">
           <div className="workspace-media-modes-copy">
@@ -328,32 +322,12 @@ export function EntityWorkspace({ level, id, role }: { level: WorkspaceLevel; id
       {projectSource && (tab === "unit-types" || tab === "media") && <WebsiteContentSources key={publicProject + ":" + tab} projectId={publicProject!} section={tab} disabled={primaryDirty || primaryBusy || editing} onEditingChange={setSuggestionEditing} onChanged={async () => { onWorkflowChanged(); }} />}
       {tab === "faq" && permissions.can("knowledge") && <FaqWorkspace embedded scope={scope} entity={context} onEditingChange={setEditing} onWorkflowChanged={onWorkflowChanged} />}
       {tab === "promotions" && (level === "project" || level === "brand" || level === "project_group" || level === "corporate") && <ContextualPromotions level={level} id={id} phase={level === "project" ? data.selected_phase : null} filter={location.params.get("filter") ?? "all"} />}
-      {hasSourceTabs && !sourceVersion && !sourceDraft && (publicProject && permissions.can("projects") || level === "brand" && permissions.can("brands")) && <details className="workspace-persistent-editor" key={publicProject ?? id} hidden={!showPrimary} inert={suggestionEditing} open={tab !== "history" || level === "brand" || legacyHistoryOpen}><summary hidden={tab !== "history" || level === "brand"}>{text.PUBLISHED} · {text.history}</summary>
+      {hasSourceTabs && !sourceVersion && !sourceDraft && (publicProject && permissions.can("projects") || level === "brand" && permissions.can("brands")) && <details className="workspace-persistent-editor" key={publicProject ?? id} hidden={!showPrimary} inert={suggestionEditing || (tab === "data" && editing)} open={tab !== "history" || level === "brand" || legacyHistoryOpen}><summary hidden={tab !== "history" || level === "brand"}>{text.PUBLISHED} · {text.history}</summary>
         {publicProject ? <ProjectDetail projectId={publicProject} role={role} onDirtyChange={setPrimaryDirty} onRelatedEditingChange={setPrimaryBusy} onPendingChange={setPrimaryPending} onEmbeddedTabChange={editorTab} onRevealField={editorField} onWorkflowChanged={onWorkflowChanged} embeddedTab={primaryTab} /> : <BrandDetail brandId={id} role={role} onDirtyChange={setPrimaryDirty} onWorkflowChanged={onWorkflowChanged} onPendingChange={setPrimaryPending} history={tab === "history" ? <ContentHistory level={level} id={id} /> : undefined} embedded={tab === "history" ? "history" : tab === "media" ? "media" : "data"} />}
       </details>}
       {tab === "history" && <>{hasSourceTabs && (sourceVersion || sourceDraft) && (publicProject || level === "brand") && <ContentSource kind={level === "brand" ? "brand" : "project"} publicId={publicProject ?? id} version={sourceVersion} draftAt={sourceDraft} allowed={permissions.can(level === "brand" ? "brands" : "projects")} />}
         {(level !== "brand" || sourceVersion || sourceDraft) && <ContentHistory level={level} id={id} />}
       </>}
-      {tab !== "overview" && tabs.length > 1 && (
-        <nav className="workspace-flow-footer" aria-label="นำทางขั้นตอนถัดไป" data-assistant-clearance="overlap">
-          <div className="workspace-flow-current">
-            <span className="workspace-flow-eyebrow">ขั้นตอนหลักที่ {activeTabIndex + 1} จาก {tabs.length} · {tabLabels[tab]}</span>
-            <p>{tabFlowDescriptions[tab]}</p>
-          </div>
-          <div className="workspace-flow-buttons">
-            {prevTab && (
-              <button type="button" className="button secondary" disabled={navLocked} onClick={() => { if (chooseTab(prevTab)) window.scrollTo({ top: 0, behavior: "instant" }); }}>
-                ← {tabLabels[prevTab]}
-              </button>
-            )}
-            {nextTab && (
-              <button type="button" className="button primary" disabled={navLocked} onClick={() => { if (chooseTab(nextTab)) window.scrollTo({ top: 0, behavior: "instant" }); }}>
-                ขั้นตอนถัดไป: {tabLabels[nextTab]} →
-              </button>
-            )}
-          </div>
-        </nav>
-      )}
     </div>
   </div>;
 }

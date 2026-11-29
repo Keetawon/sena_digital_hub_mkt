@@ -39,11 +39,46 @@ def test_all_tiers_create_and_resolve(boundary, tier, owner):
     assert client.post('/v1/admin/promotions/resolve', headers=headers('viewer'), json=scope).status_code == 200
 
 
+@pytest.mark.parametrize('code', [{}, {'code': ''}, {'code': '  '}])
+def test_blank_promotion_codes_can_be_issued_by_the_database(boundary, code):
+    client, store = boundary
+    body = {key: value for key, value in DRAFT.items() if key != 'code'}
+    response = client.post('/v1/admin/promotions', headers=headers('editor'), json={**body, **code})
+    assert response.status_code == 201, response.text
+    assert not (store.calls[-1][1][-1]['code'] or '').strip()
+
+
+@pytest.mark.parametrize('audience', ['general', 'livnex', 'rentnex', 'rentnex_invest', 'existing_resident', 'investor'])
+def test_audience_codes_round_trip_on_create_and_edit(boundary, audience):
+    client, store = boundary
+    assert client.post('/v1/admin/promotions', headers=headers('editor'), json={**DRAFT, 'audience': audience}).status_code == 201
+    assert store.calls[-1][1][-1]['audience'] == audience
+    update = {'expected_revision': 1, 'audience': audience}
+    assert client.patch(f'/v1/admin/promotions/{ID}', headers=headers('editor'), json=update).status_code == 200
+    assert store.calls[-1][1][-1] == update
+
+
+@pytest.mark.parametrize('error,constraint,status,message', [
+    (asyncpg.CheckViolationError, 'promotion_code_capacity', 422, 'กรุณากำหนดรหัสโปรโมชันเอง'),
+    (asyncpg.UniqueViolationError, 'public_promotions_code_key', 409, 'รหัสโปรโมชันนี้มีผู้ใช้แล้ว'),
+])
+def test_issuance_failures_return_actionable_thai(boundary, error, constraint, status, message):
+    client, store = boundary
+    store.error = error('private database detail')
+    store.error.constraint_name = constraint
+    response = client.post('/v1/admin/promotions', headers=headers('editor'), json=DRAFT)
+    assert response.status_code == status
+    assert message in response.json()['error']['message']
+    assert 'private database detail' not in response.text
+
+
 @pytest.mark.parametrize('changes', [
     {'promotion_tier': 'corporate', 'project_id': PROJECT},
     {'promotion_tier': 'project_group', 'project_id': None},
     {'programme_key': 'LIVNEX'},
     {'campaign_slug': 'Bad Slug'},
+    {'audience': 'unknown'},
+    {'code': ' X '},
     {'benefit_items': [{'benefit_type': 'gift', 'benefit_value': 100, 'label': {}}]},
     {'benefit_items': [{'benefit_type': 'discount_pct', 'benefit_value': '100.01', 'label': {}}]},
     {'benefit_items': [{'benefit_type': 'gift', 'label': {}}] * 21},

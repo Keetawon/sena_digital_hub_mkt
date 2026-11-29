@@ -19,12 +19,12 @@ def test_brand_km_sections_read_write_and_permission_guards(permission_accounts)
     payload = initial.json()['data']
     assert 'sections' in payload and 'contacts' in payload and 'translations' in payload
 
-    existing = next((s for s in payload['sections'] if s['section_key'] == 'section.project_intro'), None)
+    existing = next((s for s in payload['sections'] if s['section_key'] == 'section.brand_concept'), None)
     expected_rev = existing['revision'] if existing else 0
 
     # Viewer and agency cannot mutate brand KM sections
     denied_viewer = client.put(
-        f'/v1/admin/brands/{brand_id}/sections/section.project_intro',
+        f'/v1/admin/brands/{brand_id}/sections/section.brand_concept',
         headers=h('viewer'),
         json={'expected_revision': expected_rev, 'changes': {'body': {'th': 'ห้ามแก้ไข'}}},
     )
@@ -33,9 +33,19 @@ def test_brand_km_sections_read_write_and_permission_guards(permission_accounts)
     denied_agency = client.get(f'/v1/admin/brands/{brand_id}/content', headers=h('agency'))
     assert denied_agency.status_code == 403
 
+    for key, body in [
+        ('section.project_intro', {'th': 'หัวข้อของโครงการ'}),
+        ('section.group_location', {'th': 'หัวข้อของกลุ่มโครงการ'}),
+        ('section.brand_tagline', {'th': 'ก' * 301}),
+        ('section.brand_tagline', {'th': 'ข้อความสั้น', 'en': 'x' * 301}),
+    ]:
+        invalid = client.put(f'/v1/admin/brands/{brand_id}/sections/{key}', headers=h('editor'),
+                             json={'expected_revision': 0, 'changes': {'body': body}})
+        assert invalid.status_code == 422, invalid.text
+
     # Editor saves brand KM narrative
     saved = client.put(
-        f'/v1/admin/brands/{brand_id}/sections/section.project_intro',
+        f'/v1/admin/brands/{brand_id}/sections/section.brand_concept',
         headers=h('editor'),
         json={
             'expected_revision': expected_rev,
@@ -50,15 +60,16 @@ def test_brand_km_sections_read_write_and_permission_guards(permission_accounts)
 
     # Stale revision rejected with 409
     stale = client.put(
-        f'/v1/admin/brands/{brand_id}/sections/section.project_intro',
+        f'/v1/admin/brands/{brand_id}/sections/section.brand_concept',
         headers=h('editor'),
         json={'expected_revision': expected_rev, 'changes': {'body': {'th': 'ข้อมูลซ้ำ'}}},
     )
     assert stale.status_code == 409
 
     refreshed = client.get(f'/v1/admin/brands/{brand_id}/content', headers=h('viewer')).json()['data']
-    intro = next(s for s in refreshed['sections'] if s['section_key'] == 'section.project_intro')
+    intro = next(s for s in refreshed['sections'] if s['section_key'] == 'section.brand_concept')
     assert intro['version']['body']['th'] == 'ข้อมูล KM แบรนด์เสนาสำหรับสื่อสารลูกค้า'
+    assert any(t['field_key'] == 'section.brand_concept' for t in refreshed['translations'])
 
 
 def test_corporate_programme_and_project_group_km_scopes(permission_accounts):
@@ -127,17 +138,42 @@ def test_corporate_programme_and_project_group_km_scopes(permission_accounts):
         # 3. Project Group KM
         grp_get = client.get(f'/v1/admin/content/scopes/project_group/{group_id}/content', headers=h('viewer'))
         assert grp_get.status_code == 200, grp_get.text
-        grp_existing = next((s for s in grp_get.json()['data']['sections'] if s['section_key'] == 'section.project_intro'), None)
+        grp_existing = next((s for s in grp_get.json()['data']['sections'] if s['section_key'] == 'section.group_overview'), None)
         grp_rev = grp_existing['revision'] if grp_existing else 0
 
         grp_put = client.put(
-            f'/v1/admin/content/scopes/project_group/{group_id}/sections/section.project_intro',
+            f'/v1/admin/content/scopes/project_group/{group_id}/sections/section.group_overview',
             headers=h('editor'),
             json={'expected_revision': grp_rev, 'changes': {'body': {'th': 'ข้อมูล KM ระดับกลุ่มโครงการสำหรับทุกเฟส'}}},
         )
         assert grp_put.status_code == 200, grp_put.text
         grp_after = client.get(f'/v1/admin/content/scopes/project_group/{group_id}/content', headers=h('viewer')).json()['data']
         assert any(s['version']['body']['th'] == 'ข้อมูล KM ระดับกลุ่มโครงการสำหรับทุกเฟส' for s in grp_after['sections'])
+        section_id = grp_put.json()['data']['id']
+
+        async def use_legacy_group_spelling():
+            db = await disposable_operator()
+            try:
+                await db.execute("update hub.content_sections set scope_type='rem_project_group' where id=$1::text::uuid", section_id)
+            finally:
+                await db.close()
+
+        asyncio.run(use_legacy_group_spelling())
+        group_base = f'/v1/admin/content/scopes/project_group/{group_id}'
+        before = client.get(f'{group_base}/content', headers=h('viewer')).json()['data']
+        original = next(row for row in before['sections'] if row['id'] == section_id)
+        assert original['version']['body']['th'] == 'ข้อมูล KM ระดับกลุ่มโครงการสำหรับทุกเฟส'
+        assert 'section.group_overview' in [row['field_key'] for row in before['translations'] if row['owner_key'] == section_id]
+        edit = {'expected_revision': original['revision'], 'changes': {'body': {'th': 'ปรับปรุงเนื้อหากลุ่มเดิม'}}}
+        saved = client.put(f'{group_base}/sections/section.group_overview', headers=h('editor'), json=edit)
+        assert saved.status_code == 200, saved.text
+        assert saved.json()['data']['id'] == section_id
+        assert client.put(f'{group_base}/sections/section.group_overview', headers=h('editor'), json=edit).status_code == 409
+        after = client.get(f'{group_base}/content', headers=h('viewer')).json()['data']
+        only = [row for row in after['sections'] if row['section_key'] == 'section.group_overview']
+        assert len(only) == 1 and only[0]['id'] == section_id
+        assert only[0]['history'][0]['body'] == edit['changes']['body']
+        assert only[0]['history'][1]['id'] == original['version']['id']
         assert client.get('/v1/admin/content/scopes/project_group/NON-EXISTENT-GROUP/content', headers=h('viewer')).status_code == 404
     finally:
         async def restore_dw_project():

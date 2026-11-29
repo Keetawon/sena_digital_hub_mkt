@@ -2,7 +2,7 @@
 import { useHubPermissions } from "./accounts";
 import { workflowText } from "@/lib/content-workflow";
 
-import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import type { LocalRole } from "@/lib/local-session";
 import { workspaceHref } from "@/lib/unified-workspace";
@@ -13,7 +13,7 @@ import { DashboardTiles } from "./dashboard-tiles";
 import { request } from "./hub-request";
 import { AssetDialog } from "./project-assets";
 import { useHostedSession } from "./hosted-session";
-import { BrandProjectGroups } from "./project-groups";
+import { BrandRequestDialog } from "./brand-admin";
 import { pageNumber, pageSizeNumber, useListQuery } from "./workspace-navigation";
 import "./km-hubs.css";
 
@@ -30,6 +30,9 @@ export type CompletenessRow = {
   faq_count?: number;
   promotion_count?: number;
   residential_project_count: number;
+  active_residential_project_count?: number;
+  deletion_status: "active" | "deleted" | "unknown";
+  eligible: boolean;
   status: string;
   reason_codes: string[];
   readiness: Readiness;
@@ -42,7 +45,8 @@ export type CompletenessRow = {
   publication_available?: boolean;
   has_unpublished_changes?: boolean;
 };
-type Dashboard = { rows: CompletenessRow[]; counts: Record<string, number> };
+export type BrandCatalogActions = { can_create_brand: boolean; can_request_brand: boolean };
+type Dashboard = BrandCatalogActions & { rows: CompletenessRow[]; counts: Record<string, number> };
 type PreviewRow = { rem_brand_id: string; eligible: boolean; public_name: { th?: string; en?: string }; suggested_slug: string; reason_codes: string[]; residential_project_count: number };
 type BulkPreview = { preview_sha256: string; create_count: number; rows: PreviewRow[] };
 
@@ -218,7 +222,7 @@ function BrandPagination({
   );
 }
 
-export function BrandDashboard({ role, onChanged, children }: { role: LocalRole; onChanged: () => Promise<void>; children?: ReactNode }) {
+export function BrandDashboard({ role, onChanged, children }: { role: LocalRole; onChanged: () => Promise<void>; children?: (actions: BrandCatalogActions) => ReactNode }) {
   const permissions = useHubPermissions();
   const hosted = Boolean(useHostedSession());
   const canQueue = permissions.can("brands") && permissions.special("knowledge.publish_web");
@@ -227,6 +231,10 @@ export function BrandDashboard({ role, onChanged, children }: { role: LocalRole;
   const [data, setData] = useState<Dashboard | null>(null),
     [loading, setLoading] = useState(true),
     [error, setError] = useState("");
+  const actions = {
+    can_create_brand: data?.can_create_brand === true && permissions.special("brands.manage_catalog"),
+    can_request_brand: data?.can_request_brand === true && permissions.can("brands", "edit"),
+  };
   const { query: listQuery, update, href: listHref } = useListQuery();
   const status = listQuery.get("bstatus") || "all",
     missing = listQuery.get("bmissing") || "all",
@@ -234,13 +242,14 @@ export function BrandDashboard({ role, onChanged, children }: { role: LocalRole;
   const layout = listQuery.get("blayout") === "table" ? "table" : "cards";
   const page = pageNumber(listQuery.get("bp")),
     pageSize = pageSizeNumber(listQuery.get("bs"));
-  const setStatus = (value: string) => update({ bstatus: value }),
-    setMissing = (value: string) => update({ bmissing: value });
+  const setMissing = (value: string) => update({ bmissing: value });
   const setSearch = (value: string) => update({ bq: value }),
     setPage = (value: number) => update({ bp: value }),
     setPageSize = (value: number) => update({ bs: value });
-  const expanded = listQuery.get("bopen");
-  const detailHref = (id: string) => `/?${new URLSearchParams({ brand: id, return_to: listHref })}`;
+  const detailHref = (id: string) => workspaceHref({ level: "brand", id, tab: "data" }, { return_to: listHref });
+  const [requested, setRequested] = useState<CompletenessRow | null>(null);
+  const [creating, setCreating] = useState<string | null>(null);
+  const [exceptionsOpen, setExceptionsOpen] = useState(status === "not_created");
   const tableScroll = useRef<HTMLDivElement>(null);
   const cardRegion = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = useState<BulkPreview | null>(null),
@@ -263,12 +272,14 @@ export function BrandDashboard({ role, onChanged, children }: { role: LocalRole;
     setPreview(null);
     void load();
   }, [load, role]);
-  const filtered = (data?.rows ?? []).filter(
+  const matching = (data?.rows ?? []).filter(
     row =>
       matches(row, status) &&
       (missing === "all" || !row.checks[missing]) &&
       `${row.name_th || ""} ${row.name_en || ""} ${row.rem_brand_id}`.toLocaleLowerCase("th").includes(search.toLocaleLowerCase("th").trim())
   );
+  const filtered = matching.filter(row => row.status !== "not_created");
+  const sources = matching.filter(row => row.status === "not_created");
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, pageCount),
     start = (currentPage - 1) * pageSize;
@@ -278,8 +289,8 @@ export function BrandDashboard({ role, onChanged, children }: { role: LocalRole;
     tableScroll.current?.scrollTo({ top: 0, behavior: "instant" });
   }, [currentPage, pageSize, status, missing, search]);
   function selectStatus(value: string) {
-    setStatus(value);
-    setPage(1);
+    update({ bstatus: value, bp: 1 });
+    setExceptionsOpen(value === "not_created");
   }
   function pagination(position: "top" | "bottom") {
     function returnToRegion() {
@@ -327,6 +338,20 @@ export function BrandDashboard({ role, onChanged, children }: { role: LocalRole;
     setNotice(message);
     await Promise.all([load(), onChanged()]);
   }
+  // An individual source can be registered before its projects. Archived IDs cannot be reused.
+  const canRegisterSource = (row: CompletenessRow) => row.status === "not_created" && row.deletion_status === "active" && !row.reason_codes.includes("archived");
+  async function createBrand(row: CompletenessRow) {
+    if (creating || !canRegisterSource(row) || !actions.can_create_brand) return;
+    setCreating(row.rem_brand_id);
+    setError("");
+    try {
+      const brand = await request<{ public_brand_id: string }>("v1/admin/brands", "POST", { rem_brand_id: row.rem_brand_id });
+      window.location.assign(workspaceHref({ level: "brand", id: brand.public_brand_id, tab: "data" }));
+    } catch (err) {
+      setError(errorText(err));
+      setCreating(null);
+    }
+  }
   function openQueue() {
     if (!canQueue || busy || !selected.length || selected.length > 100) return;
     const params = new URLSearchParams();
@@ -339,7 +364,6 @@ export function BrandDashboard({ role, onChanged, children }: { role: LocalRole;
       <p className="field-help">
         จำนวนของทุกแบรนด์ รวมรายการต้นทางที่ยังไม่สร้าง จำนวนเผยแพร่แล้วรวมแบรนด์ที่มีการแก้ไข คะแนนใช้เกณฑ์เผยแพร่เดิม ค่าชื่อจากต้นทางที่ยังไม่ยืนยันแสดงแยกให้ทีมตรวจ
       </p>
-      {children}
       <div className="brand-dashboard-toolbar">
         <div className="form-field">
           <label htmlFor="brand-search">ค้นหาชื่อหรือรหัสแบรนด์</label>
@@ -373,7 +397,7 @@ export function BrandDashboard({ role, onChanged, children }: { role: LocalRole;
           <a className="button secondary" href={`/api/hub/v1/admin/brands/completeness.csv?${query}`} download>
             ดาวน์โหลด CSV ตามตัวกรอง
           </a>
-          {permissions.special("brands.manage_catalog") && !hosted && (
+          {actions.can_create_brand && !hosted && (
             <button className="button primary" disabled={busy || loading} onClick={() => void showPreview()}>
               พรีวิวสร้างฉบับร่างจาก DW
             </button>
@@ -420,9 +444,10 @@ export function BrandDashboard({ role, onChanged, children }: { role: LocalRole;
       ) : (
         !error && (
           <>
+            <h2>แบรนด์ในระบบ</h2>
             <div className="brand-table-summary">
               <p id="brand-page-range" role="status">
-                แสดง {filtered.length ? start + 1 : 0}–{Math.min(start + pageSize, filtered.length)} จาก {filtered.length} รายการ · เรียงรายการที่ยังขาดมากที่สุดก่อน
+                แสดง {filtered.length ? start + 1 : 0}–{Math.min(start + pageSize, filtered.length)} จาก {filtered.length} รายการ · เรียงตามจำนวนโครงการที่อยู่อาศัยที่ใช้งานอยู่ แล้วตามข้อมูลที่ยังขาด
               </p>
               <p className="small-text muted">CSV รวมทุกหน้าตามตัวกรอง</p>
             </div>
@@ -459,7 +484,6 @@ export function BrandDashboard({ role, onChanged, children }: { role: LocalRole;
                         ? ""
                         : "is-warning";
                   const publishHelpId = `brand-publish-help-${encodeURIComponent(row.rem_brand_id)}`;
-                  const groupsOpen = expanded === row.rem_brand_id;
                   const missingReasons =
                     row.status === "not_created"
                       ? row.reason_codes.map(code => brandReasonLabels[code] || code).join(" · ") || "ผ่านเกณฑ์สร้าง รอผู้ดูแลยืนยัน"
@@ -482,7 +506,7 @@ export function BrandDashboard({ role, onChanged, children }: { role: LocalRole;
                         image={row.thumbnail}
                         missingLabel={row.public_brand_id && !row.checks.primary_logo ? "ยังไม่มีโลโก้หลัก" : null}
                         topLeft={<span className={`km-status-badge ${statusTone}`}>{statusText(row)}</span>}
-                        topRight={<span className="km-phase-badge">{row.residential_project_count} โครงการ</span>}
+                        topRight={<span className="km-phase-badge">{row.active_residential_project_count ?? row.residential_project_count} โครงการ</span>}
                       />
                       <div className="km-visual-body">
                         <div>
@@ -580,7 +604,7 @@ export function BrandDashboard({ role, onChanged, children }: { role: LocalRole;
                                 className="button primary"
                                 href={workspaceHref({ level: "brand", id: row.public_brand_id, tab: "data" })}
                               >
-                                แก้ไขแบรนด์ & โลโก้
+                                ข้อมูลแบรนด์และโลโก้
                               </Link>
                               {canKnowledge && (
                                 <Link
@@ -611,22 +635,7 @@ export function BrandDashboard({ role, onChanged, children }: { role: LocalRole;
                               )}
                             </>
                           ) : null}
-                          <button
-                            type="button"
-                            className="button secondary brand-group-toggle"
-                            aria-expanded={groupsOpen}
-                            aria-controls={`brand-groups-${encodeURIComponent(row.rem_brand_id)}`}
-                            onClick={() => update({ bopen: groupsOpen ? null : row.rem_brand_id, gp: null })}
-                          >
-                            {groupsOpen ? "ซ่อนกลุ่มโครงการ" : "แสดงกลุ่มโครงการ"}
-                          </button>
                         </div>
-
-                        {groupsOpen && (
-                          <div className="km-card-drawer" id={`brand-groups-${encodeURIComponent(row.rem_brand_id)}`}>
-                            <BrandProjectGroups brandId={row.rem_brand_id} returnTo={listHref} />
-                          </div>
-                        )}
                       </div>
                     </article>
                   );
@@ -665,7 +674,6 @@ export function BrandDashboard({ role, onChanged, children }: { role: LocalRole;
                     </thead>
                     <tbody>
                       {visibleRows.map(row => (
-                        <Fragment key={row.rem_brand_id}>
                           <tr
                             className="brand-table-row"
                             key={row.rem_brand_id}
@@ -744,15 +752,7 @@ export function BrandDashboard({ role, onChanged, children }: { role: LocalRole;
                               {row.rem_brand_id}
                             </td>
                             <td data-label="โครงการที่อยู่อาศัย">
-                              {row.residential_project_count}
-                              <button
-                                className="button secondary brand-group-toggle"
-                                aria-expanded={expanded === row.rem_brand_id}
-                                aria-controls={`brand-groups-${encodeURIComponent(row.rem_brand_id)}`}
-                                onClick={() => update({ bopen: expanded === row.rem_brand_id ? null : row.rem_brand_id, gp: null })}
-                              >
-                                {expanded === row.rem_brand_id ? "ซ่อนกลุ่มโครงการ" : "แสดงกลุ่มโครงการ"}
-                              </button>
+                              {row.active_residential_project_count ?? row.residential_project_count}
                             </td>
                             <td data-label="สถานะ">{statusText(row)}</td>
                             {Object.entries(checkLabels).map(([key, label]) => (
@@ -779,16 +779,6 @@ export function BrandDashboard({ role, onChanged, children }: { role: LocalRole;
                               </p>
                             </td>
                           </tr>
-                          {expanded === row.rem_brand_id && (
-                            <tr className="brand-group-row">
-                              <td colSpan={canQueue ? 14 : 13}>
-                                <div id={`brand-groups-${encodeURIComponent(row.rem_brand_id)}`}>
-                                  <BrandProjectGroups brandId={row.rem_brand_id} returnTo={listHref} />
-                                </div>
-                              </td>
-                            </tr>
-                          )}
-                        </Fragment>
                       ))}
                     </tbody>
                   </table>
@@ -798,9 +788,24 @@ export function BrandDashboard({ role, onChanged, children }: { role: LocalRole;
 
             {!filtered.length && <p className="empty-state compact">ไม่พบแบรนด์ที่ตรงกับตัวกรอง</p>}
             {pagination("bottom")}
+            {sources.length > 0 && <details className="panel brand-source-exceptions" open={exceptionsOpen} onToggle={event => setExceptionsOpen(event.currentTarget.open)}>
+              <summary>รายการรหัสแบรนด์จาก REM ที่ยังไม่เปิดใช้งาน / รอตรวจสอบ ({sources.length} รายการ)</summary>
+              <ul className="source-cards">{sources.map(row => <li key={row.rem_brand_id} data-brand-source={row.rem_brand_id}>
+                <div>
+                  <strong>{row.name_th || row.name_en || "ยังไม่มีชื่อแบรนด์"}</strong>
+                  <p className="small-text muted">REM {row.rem_brand_id} · {row.active_residential_project_count ?? row.residential_project_count} โครงการที่ใช้งานอยู่</p>
+                  <p>{row.reason_codes.map(code => brandReasonLabels[code] || code).join(" · ") || "พร้อมสร้างข้อมูลแบรนด์"}</p>
+                </div>
+                {canRegisterSource(row) && (actions.can_create_brand
+                  ? <button type="button" className="button primary" disabled={creating !== null} onClick={() => void createBrand(row)}>{creating === row.rem_brand_id ? "กำลังสร้าง…" : "+ สร้างฉบับร่างแบรนด์นี้"}</button>
+                  : actions.can_request_brand && <button type="button" className="button secondary" onClick={() => setRequested(row)}>ขอเปิดใช้งานแบรนด์นี้</button>)}
+              </li>)}</ul>
+            </details>}
+            {children?.(actions)}
           </>
         )
       )}
+      {requested && actions.can_request_brand && <BrandRequestDialog sourceId={requested.rem_brand_id} initialName={requested.name_th || requested.name_en || ""} onCancel={() => setRequested(null)} onCreated={() => { setRequested(null); void saved("ส่งคำขอเพิ่มแบรนด์แล้ว"); }} />}
       {preview && <BulkDialog preview={preview} onCancel={() => setPreview(null)} onSaved={saved} />}
     </section>
   );

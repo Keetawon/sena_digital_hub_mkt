@@ -212,7 +212,7 @@ test('upload, duplicate reuse, rights approval and published file lifecycle', as
     await page.reload(); await role(page, 'publisher');
     await approve(page, asset, 'revoked');
     expect((await page.request.get(`/api/hub/v1/assets/ast_${asset.checksum}/file`)).status()).toBe(404);
-    await expect(page.getByText('หยุดแสดงผ่าน API', { exact: true })).toBeVisible();
+    await expect(page.getByRole('status', { name: 'สถานะการเผยแพร่โครงการ' })).toHaveText('ระงับการแสดงข้อมูลโครงการ');
     await page.screenshot({ path: 'artifacts/asset-rights-revoked.png', fullPage: true });
   } finally { try { await grant.restore(); } finally { await data.cleanup(); } }
 });

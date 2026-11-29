@@ -24,7 +24,7 @@ test('confirmed local intake: reasons, source flags, one audit per brand, safe r
       ['deleted','แบรนด์สมมติลบ','Synthetic Bulk Deleted',true,1],['unknown','แบรนด์สมมติไม่ทราบ','Synthetic Bulk Unknown',null,1],
       ['blank','  ','Synthetic Bulk Blank',false,1],['dup1','แบรนด์สมมติชื่อซ้ำ','Synthetic Bulk Dup One',false,1],
       ['dup2',' แบรนด์สมมติชื่อซ้ำ ','Synthetic Bulk Dup Two',false,1],['unused','แบรนด์สมมติไม่ได้ใช้','Synthetic Bulk Unused',false,0]]) {
-      await db.query('insert into staging.rem_brands(rem_brand_id,brand_name_rem,brand_name_en_rem,is_deleted,source_fingerprint,intake_manifest_sha256,source_record) values($1,$2,$3,$4,$5,$6,$7)',[prefix+key,thai,english,status,'synthetic-bulk-28',hash,{synthetic_only:true,residential_project_count:count}]);
+      await db.query('insert into staging.rem_brands(rem_brand_id,brand_name_rem,brand_name_en_rem,is_deleted,source_fingerprint,intake_manifest_sha256,source_record) values($1,$2,$3,$4,$5,$6,$7)',[prefix+key,thai,english,status,'synthetic-bulk-28',hash,{synthetic_only:true,residential_project_count:count,non_deleted_residential_project_count:count}]);
     }
     const role=async name=>{await db.query(`set local role ${name}`);if(['admin','editor','publisher'].includes(name))await db.query("select set_config('app.actor_id',$1,true)",[{'admin':'00000000-0000-0000-0000-000000000005','editor':'00000000-0000-0000-0000-000000000001','publisher':'00000000-0000-0000-0000-000000000002'}[name]]);};
     const denial=async(query,args,code)=>{await db.query('savepoint denied');await assert.rejects(db.query(query,args),e=>e.code===code);await db.query('rollback to savepoint denied');await db.query('release savepoint denied');};
@@ -59,6 +59,42 @@ test('confirmed local intake: reasons, source flags, one audit per brand, safe r
     assert.deepEqual((await db.query('select * from hub.brands where rem_brand_id like $1 order by rem_brand_id',[prefix+'%'])).rows,before);
     assert.equal((await db.query('select hub.brand_bulk_preview($1) p',[hash])).rows[0].p.create_count,0);
     const dashboard=(await db.query('select hub.brand_completeness() d')).rows[0].d;
+    const firstSource = dashboard.rows.findIndex(row => row.status === 'not_created');
+    assert.ok(firstSource > 0);
+    assert.ok(dashboard.rows.slice(firstSource).every(row => row.status === 'not_created'));
+    const created = dashboard.rows.slice(0, firstSource);
+    assert.deepEqual(created.map(row => row.active_residential_project_count), created.map(row => row.active_residential_project_count).sort((a,b) => b-a));
+    const unused = dashboard.rows.find(row => row.rem_brand_id === prefix + 'unused');
+    assert.equal(unused.status, 'not_created');
+    assert.equal(unused.deletion_status, 'active');
+    assert.equal(unused.active_residential_project_count, 0);
+    assert.ok(unused.reason_codes.includes('no_residential_project'));
+    const deleted = dashboard.rows.find(row => row.rem_brand_id === prefix + 'deleted');
+    assert.equal(deleted.deletion_status, 'deleted');
+    assert.equal(deleted.eligible, false);
+    assert.equal(dashboard.can_create_brand, true);
+    assert.equal(dashboard.can_request_brand, true);
+    // Exercise independent delegated grants through the same scoped role as the HTTP API.
+    await db.query('savepoint catalog_actions');
+    await db.query('reset role');
+    const editorId='00000000-0000-0000-0000-000000000001';
+    const actions = async () => {
+      await db.query('set local role hub_app');
+      await db.query("select set_config('app.actor_id',$1,true)",[editorId]);
+      const result=(await db.query('select hub.brand_completeness() d')).rows[0].d;
+      await db.query('reset role');
+      return [result.can_create_brand,result.can_request_brand];
+    };
+    assert.deepEqual(await actions(),[false,true]);
+    await db.query("update hub.account_permission set special_actions=array_append(special_actions,'brands.manage_catalog') where account_id=$1 and tab='brands'",[editorId]);
+    assert.deepEqual(await actions(),[true,true]);
+    await db.query("update hub.account_permission set can_edit=false where account_id=$1 and tab='brands'",[editorId]);
+    assert.deepEqual(await actions(),[true,false]);
+    await db.query("update hub.account_permission set can_edit=true where account_id=$1 and tab='brands'",[editorId]);
+    await db.query("insert into hub.account_content_scope(account_id,tab,level) values($1,'brands','view')",[editorId]);
+    assert.deepEqual(await actions(),[false,false]);
+    await db.query('rollback to savepoint catalog_actions');
+    await db.query('release savepoint catalog_actions');
     assert.equal(dashboard.counts.total,dashboard.rows.length);
     assert.equal(dashboard.counts.missing_data,dashboard.rows.filter(r=>r.status!=='not_created'&&!r.readiness.ready).length);
     assert.equal(dashboard.counts.ready,dashboard.rows.filter(r=>r.status!=='not_created'&&r.readiness.ready&&(!r.publication_available||r.has_unpublished_changes)).length);

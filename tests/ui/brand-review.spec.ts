@@ -85,7 +85,7 @@ for (const viewport of [{ width: 1366, height: 768 }, { width: 390, height: 844 
     await expect(page.getByRole('checkbox', { name: 'เลือกเผยแพร่ ยังขาดข้อมูล', exact: true })).toBeDisabled();
     await page.getByRole('link', { name: 'เปิดตรวจแบรนด์ ยังขาดข้อมูล', exact: true }).click();
     await expect(page).toHaveURL(/\/website\/brand\/brd_missing\?.*return_to=/);
-    await expect(page.locator('.detail-heading')).toContainText('ยังขาดข้อมูล');
+    await expect(page.locator('.workspace-heading')).toContainText('ยังขาดข้อมูล');
     await openWorkspaceTab(page, 'history');
     await expect(page.locator('.brand-readiness')).toContainText('ตรวจสิทธิ์โลโก้หลักก่อนเผยแพร่');
     await expect(page.getByRole('button', { name: workflowText.publish, exact: true })).toHaveCount(0);
@@ -136,10 +136,10 @@ test('logo content changes count as edits while readonly metadata and ordering d
   const secondWhite = { ...logo, id: '76000000-0000-4000-8000-000000000004', asset_role: 'logo_white', is_primary: false, display_order: 2, alt_text: { th: 'โลโก้สีขาวรองเดิม' } };
   data.rows[3].assets.push(structuredClone(secondWhite)); data.versions.brd_same[0].payload.assets.push(structuredClone(secondWhite));
   await page.goto('/?brand=brd_same');
-  await expect(page.locator('.detail-heading')).toContainText('ฉบับร่างตรงกับที่เผยแพร่');
-  await expect(page.locator('.detail-heading').getByText('มีการแก้ไขรอเผยแพร่', { exact: true })).toHaveCount(0);
+  await expect(page.locator('.workspace-heading')).toContainText('ฉบับร่างตรงกับที่เผยแพร่');
+  await expect(page.locator('#brand-content-form .brand-statuses').getByText('มีการแก้ไขรอเผยแพร่', { exact: true })).toHaveCount(0);
   data.rows[3].assets[2].alt_text = { th: 'คำอธิบายโลโก้สีขาวรองที่แก้ไข' };
-  await page.reload(); await expect(page.locator('.detail-heading').getByText('มีการแก้ไขรอเผยแพร่', { exact: true })).toBeVisible();
+  await page.reload(); await expect(page.locator('#brand-content-form .brand-statuses').getByText('มีการแก้ไขรอเผยแพร่', { exact: true })).toBeVisible();
   const history = await sourceHistory(page, 'brand', 'brd_same');
   const comparison = history.getByRole('region', { name: `${workflowText.before} / ${workflowText.after}`, exact: true });
   await expect(comparison.locator('[data-field="assets"]')).toHaveClass(/changed/);

@@ -123,3 +123,26 @@
   .brand-save-bar.project-save-bar { padding: 12px; align-items: stretch; }
   .brand-save-bar .button { width: 100%; }
 }
+
+.brand-source-exceptions, .brand-translation-review {
+  padding: 0.5rem 1rem;
+}
+.brand-queue-link[aria-disabled="true"] {
+  color: var(--muted);
+  background: var(--surface-warm);
+  border-color: var(--line-strong);
+  cursor: default;
+}
+.brand-source-exceptions > summary, .brand-translation-review > summary {
+  min-height: 44px;
+  padding-block: 0.65rem;
+  cursor: pointer;
+  font-weight: 600;
+}
+.brand-source-exceptions .source-cards {
+  margin-block: 0.5rem;
+}
+.brand-source-exceptions .source-cards > li {
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}

@@ -9,6 +9,7 @@ export const promotionTiers = {
 } as const;
 
 export type PromotionTier = keyof typeof promotionTiers;
+export const promotionReviewHint = "โปรโมชันจริง · ตรวจสอบข้อมูลและข้อกฎหมายของฉบับนี้ก่อนเผยแพร่";
 
 export const promotionTextFields = {
   title: "ชื่อโปรโมชัน",
@@ -26,9 +27,16 @@ export const promotionWindows = {
 } as const;
 
 export const promotionAudiences: Record<string, string> = {
-  general: "ลูกค้าทั่วไป",
+  general: "ลูกค้าทั่วไป (ซื้ออยู่เอง)",
+  livnex: "ลูกค้าเช่าออมบ้าน (LivNex)",
+  rentnex: "ลูกค้าเช่าตรงพร้อมอยู่ (RentNex)",
+  rentnex_invest: "นักลงทุนปล่อยเช่า (RentNex Invest)",
+  existing_resident: "ลูกบ้านเสนา / แนะนำเพื่อน (SENA 360)",
   investor: "ผู้ลงทุน",
-  livnex: "LivNex",
+};
+
+export const promotionCodePrefixes: Record<PromotionTier, string> = {
+  campaign: "CAM", corporate: "CORP", brand: "BRD", project_group: "GRP", project: "PRJ",
 };
 
 export const benefitLabels: Record<string, string> = {
@@ -62,6 +70,10 @@ export type PromotionReference = {
   public_id?: string;
   label: Localized;
   project_id?: string;
+  project_uuid?: string;
+  brand_id?: string | null;
+  brand_ids?: string[];
+  project_group_id?: string | null;
   member_project_count?: number;
   phase_count?: number;
   key?: string;

@@ -5,7 +5,11 @@ import { submitItem, approveItem, workflowText } from './content-workflow-fixtur
 
 const headers = { Origin: 'http://127.0.0.1:3000' }, api = '/api/hub/v1/admin';
 async function persona(page: Page, role: string) { expect((await page.request.post('/api/local-session', { headers, data: { role } })).ok()).toBeTruthy(); }
-async function read(page: Page, path: string) { const response = await page.request.get(path); expect(response.ok(), path).toBeTruthy(); return (await response.json()).data; }
+async function read(page: Page, path: string) {
+  const response = await page.request.get(path, { maxRetries: 1 });
+  expect(response.ok(), path).toBeTruthy();
+  return (await response.json()).data;
+}
 async function put(page: Page, path: string, expected_revision: number, changes: unknown) {
   const response = await page.request.put(path, { headers, data: { expected_revision, changes } });expect(response.ok(), path).toBeTruthy();return (await response.json()).data;
 }
@@ -37,7 +41,7 @@ for (const width of [1280, 390]) {
     await page.locator('#c4-facility-applies_to_project_ids').selectOption(['DEMO-001', 'DEMO-002']);
     await page.getByLabel('การใช้งาน ชื่อที่แสดง', { exact: true }).click();
     await expect(page.locator('.content-field-info[open]').getByText(/ผู้รับผิดชอบ: การตลาด/)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'ทำเล', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'ทำเลและสถานที่ใกล้เคียง', exact: true })).toBeDisabled();
     await fits(page, `facility-edit-${width}`, page.getByRole('heading', { name: 'แก้ไขสิ่งอำนวยความสะดวก', exact: true }).locator('..'));
     await page.getByRole('button', { name: 'บันทึกข้อมูล', exact: true }).click();
     await expect(page.getByText('บันทึกสิ่งอำนวยความสะดวกแล้ว', { exact: true })).toBeVisible();
@@ -70,7 +74,7 @@ for (const width of [1280, 390]) {
     await expect(photos.getByText('บันทึกคำบรรยายภาพแล้ว', { exact: true })).toBeVisible();
     await photos.getByRole('button', { name: 'แก้ลำดับภาพ', exact: true }).first().click();
     await photos.locator('#c4-photo-sort').fill('5');
-    await expect(page.getByRole('button', { name: 'ทำเล', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'ทำเลและสถานที่ใกล้เคียง', exact: true })).toBeDisabled();
     await photos.getByRole('button', { name: 'บันทึกลำดับภาพ', exact: true }).click();
     await expect(photos.getByText('บันทึกลำดับภาพแล้ว', { exact: true })).toBeVisible();
     await fits(page, `facility-photos-${width}`, photos);
@@ -122,7 +126,7 @@ for (const width of [1280, 390]) {
     await persona(page, 'publisher');await page.reload();
     const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: `ข้อมูล ณ ${saved.as_of}`, exact: true }) }).filter({ has: page.getByText(profile, { exact: true }) });
     await approveItem(page, card, 'solar'); await expect(card).toContainText('อนุมัติสถานการณ์แล้ว');
-    await expect(page.getByRole('button', { name: 'ทำเล', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'ทำเลและสถานที่ใกล้เคียง', exact: true })).toBeEnabled();
     await fits(page, `solar-approved-${width}`);
     await card.getByRole('button', { name: 'ถอนสถานการณ์', exact: true }).click();
     await expect(page.getByRole('dialog').getByRole('button', { name: workflowText.confirm, exact: true })).toBeDisabled();
@@ -130,7 +134,7 @@ for (const width of [1280, 390]) {
     await page.getByRole('dialog').getByRole('button', { name: workflowText.confirm, exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(card).toContainText('ถอนแล้ว');
-    await page.getByRole('button', { name: 'ทำเล', exact: true }).click();
+    await page.getByRole('button', { name: 'ทำเลและสถานที่ใกล้เคียง', exact: true }).click();
     await page.getByText('จัดการข้อมูลอ้างอิง', { exact: true }).click();
     await expect(page.getByRole('combobox', { name: 'ประเภทข้อมูลอ้างอิง', exact: true })).toHaveValue('rail_lines');
   });

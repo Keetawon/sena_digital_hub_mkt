@@ -32,7 +32,17 @@ def test_every_api_route_has_exact_capability_or_shared_classification(permissio
     shared = {key for key, value in SHARED_RULES.items() if value != 'unavailable'}
     assert not CONTENT_RULES.keys() & SHARED_RULES.keys()
     assert actual == CONTENT_RULES.keys() | shared
-    assert set(SHARED_RULES.values()) <= {'own_account', 'accounts', 'internal', 'assistant', 'public', 'environment', 'health', 'unavailable', 'content_registry', 'content_translation', 'content_workspace', 'content_workflow', 'business_content', 'content_writing'}
+    assert set(SHARED_RULES.values()) <= {'own_account', 'accounts', 'internal', 'assistant', 'public', 'environment', 'health', 'unavailable', 'content_registry', 'content_translation', 'content_workspace', 'content_workflow', 'business_content', 'content_writing', 'event_hub'}
+    assert {key for key, value in SHARED_RULES.items() if value == 'event_hub'} == {
+        ('GET', '/v1/admin/events'), ('POST', '/v1/admin/events'),
+        ('GET', '/v1/admin/events/references'), ('GET', '/v1/admin/events/alerts'),
+        ('GET', '/v1/admin/events/{event_id}'), ('PUT', '/v1/admin/events/{event_id}'),
+        ('POST', '/v1/admin/events/{event_id}/attachments'),
+        ('POST', '/v1/admin/events/attachments/{attachment_id}/remove'),
+        ('POST', '/v1/admin/events/{event_id}/join'),
+        ('POST', '/v1/admin/events/participants/{participant_id}/decision'),
+        ('POST', '/v1/admin/events/alerts/{ack_id}/acknowledge'),
+    }
     assert {key for key, value in SHARED_RULES.items() if value == 'content_workspace'} == {
         ('GET', '/v1/admin/content/search'), ('GET', '/v1/admin/content/home'),
         ('GET', '/v1/admin/content/bu-notices'),

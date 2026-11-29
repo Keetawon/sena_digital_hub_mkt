@@ -29,7 +29,8 @@ for (const [tier, label] of Object.entries(promotionTiers)) {
     if (tier === 'project_group') await dialog.locator('#promotion-project-group').selectOption('00031');
     if (tier === 'corporate') await dialog.locator('#promotion-programme').selectOption('livnex');
     if (tier === 'campaign') await dialog.getByLabel('ทุกโครงการที่เปิดใช้งาน', { exact: true }).check();
-    await dialog.getByLabel('รหัสโปรโมชัน', { exact: true }).fill(`TIER-${tier.toUpperCase()}`);
+    await expect(dialog.getByLabel('รหัสโปรโมชัน', { exact: true })).toHaveCount(0);
+    await expect(dialog.getByText(/สร้างรหัสอัตโนมัติเมื่อบันทึก/)).toBeVisible();
     await dialog.getByLabel('ชื่อโปรโมชัน (ภาษาไทย)', { exact: true }).fill(`ข้อเสนอ ${label}`);
     await dialog.getByLabel('เริ่มใช้สิทธิ์', { exact: true }).fill('2026-11-01T09:00');
     await dialog.getByLabel('สิ้นสุดสิทธิ์ (ไม่รวมเวลานี้)', { exact: true }).fill('2026-12-31T23:59');
@@ -45,6 +46,7 @@ for (const [tier, label] of Object.entries(promotionTiers)) {
     await expect.poll(() => data.writes.filter(write => write.path === 'promotions').length).toBe(1);
     const created = data.writes.find(write => write.path === 'promotions')!.body;
     expect(created.promotion_tier).toBe(tier); expect(created.benefit_items).toHaveLength(2);
+    expect(created).not.toHaveProperty('code');
     expect(created.benefit_value).toBe('120000.50');
     await expect(dialog.locator('#promotion-owner')).toBeDisabled();
     await dialog.getByLabel('ชื่อโปรโมชัน (ภาษาไทย)', { exact: true }).fill(`แก้ไข ${label}`);
@@ -109,7 +111,7 @@ test('tier switches clear hidden scope selections and empty translations keep th
   await expect(dialog.getByLabel('ทุกโครงการที่เปิดใช้งาน', { exact: true })).toBeVisible();
   await dialog.getByLabel('ทุกโครงการที่เปิดใช้งาน', { exact: true }).check();
   await dialog.locator('#promotion-owner').selectOption('project');
-  await expect(dialog.getByRole('group', { name: 'แบบที่อยู่อาศัย', exact: true })).toBeVisible();
+  await expect(dialog.getByRole('group', { name: 'แบบบ้าน / แบบห้อง', exact: true })).toBeVisible();
   const drawer = dialog.locator('details.promo-subdrawer');
   await drawer.locator('summary').click();
   await dialog.locator('#promotion-title-en').fill('Draft translation');
@@ -228,6 +230,96 @@ async function fixture(page: Page, kind: 'project' | 'brand' = 'project', role =
   return { ref, projection, priceTarget, context, row, items, writes, listingQueries, suggestion, frozenPublication };
 }
 
+test('campaign scope filters descendants, restricts exclusions and previews the final project list', async ({ page }) => {
+  await fixture(page);
+  const brands = ['เหนือ', 'ใต้'].map((name, i) => ({ id: 'b' + i, label: { th: name } }));
+  const groups = brands.map((b, i) => ({ id: 'g' + i, brand_ids: [b.id], label: { th: 'กลุ่ม' + b.label.th } }));
+  const projects = Array.from({ length: 8 }, (_, i) => ({
+    id: 'p' + i, public_id: 'prj_' + i, label: { th: 'โครงการ ' + (i + 1) },
+    brand_id: brands[i % 2].id, project_group_id: groups[i % 2].id,
+  }));
+  const models = projects.map(p => ({ id: 'c' + p.id, project_uuid: p.id, brand_id: p.brand_id, label: { th: 'แบบบ้าน ' + p.id } }));
+  await page.route(`**${api}/promotions/references`, route => route.fulfill({ json: { data: { brands, project_groups: groups, projects, commercial_types: models } } }));
+  let lastTargets: { type: string; id: string }[] = [];
+  await page.route(`**${api}/promotions/resolve`, route => {
+    const body = route.request().postDataJSON();
+    lastTargets = body.targets;
+    const included = projects.filter(p => body.all_active_projects || lastTargets.some(t =>
+      t.type === 'brand' && t.id === p.brand_id || t.type === 'project_group' && t.id === p.project_group_id ||
+      t.type === 'project' && t.id === p.id || t.type === 'commercial_type' && t.id === 'c' + p.id));
+    const items = included.filter(p => !body.excluded_project_ids.includes(p.id));
+    return route.fulfill({ json: { data: { count: items.length, items, scope_hash: 'a'.repeat(64) } } });
+  });
+  await page.goto('/promotions?promotion=new');
+  const dialog = page.getByRole('dialog');
+  await dialog.locator('#promotion-owner').selectOption('campaign');
+  const audience = dialog.getByLabel('กลุ่มเป้าหมาย', { exact: true });
+  expect(await audience.locator('option').allTextContents()).toEqual([
+    'ลูกค้าทั่วไป (ซื้ออยู่เอง)', 'ลูกค้าเช่าออมบ้าน (LivNex)', 'ลูกค้าเช่าตรงพร้อมอยู่ (RentNex)',
+    'นักลงทุนปล่อยเช่า (RentNex Invest)', 'ลูกบ้านเสนา / แนะนำเพื่อน (SENA 360)',
+  ]);
+  const brandChoices = dialog.getByRole('group', { name: 'แบรนด์', exact: true });
+  await brandChoices.getByRole('searchbox').fill('เหนือ');
+  await expect(brandChoices.getByRole('checkbox')).toHaveCount(1);
+  await brandChoices.getByRole('button', { name: 'เลือกทั้งหมดที่แสดง (1)' }).click();
+  await expect(brandChoices.getByRole('checkbox', { name: 'เหนือ' })).toBeChecked();
+  await brandChoices.getByRole('button', { name: 'ล้างคำค้น' }).click();
+  const groupChoices = dialog.getByRole('group', { name: 'กลุ่มโครงการ', exact: true });
+  await expect(groupChoices).toContainText('กรองตามแบรนด์ที่เลือก 1 แบรนด์');
+  await expect(groupChoices.getByRole('checkbox')).toHaveCount(1);
+  await groupChoices.getByLabel('กลุ่มเหนือ', { exact: true }).check();
+  const projectChoices = dialog.getByRole('group', { name: 'โครงการ', exact: true });
+  await expect(projectChoices.getByRole('checkbox')).toHaveCount(4);
+  const modelChoices = dialog.getByRole('group', { name: 'แบบบ้าน / แบบห้อง', exact: true });
+  await expect(modelChoices).toContainText('ติ๊กเลือกโครงการด้านบนก่อน');
+  await expect(modelChoices.getByRole('checkbox')).toHaveCount(0);
+  await projectChoices.getByLabel('โครงการ 1', { exact: true }).check();
+  await expect(modelChoices.getByRole('checkbox')).toHaveCount(1);
+  await modelChoices.getByLabel('แบบบ้าน p0', { exact: true }).check();
+  await projectChoices.getByRole('button', { name: 'ล้างที่เลือก (1)' }).click();
+  await expect.poll(() => lastTargets.map(t => t.type)).toEqual(['brand', 'project_group']);
+
+  const exclusions = dialog.locator('.promo-exclusions');
+  await exclusions.locator('summary').click();
+  await expect(exclusions.getByRole('checkbox')).toHaveCount(4);
+  await exclusions.getByLabel('โครงการ 3', { exact: true }).check();
+  const summary = dialog.getByRole('region', { name: 'สรุปขอบเขต' });
+  await expect(summary).toContainText('สรุปขอบเขต: โปรโมชันนี้ใช้กับ 3 โครงการ');
+  await expect(summary).toContainText('ยกเว้น 1 โครงการ');
+  await expect(dialog.locator('.promo-preview-card')).toContainText('ใช้กับ 3 โครงการ');
+  await brandChoices.getByRole('searchbox').fill('ใต้');
+  await brandChoices.getByRole('button', { name: 'เลือกทั้งหมดที่แสดง (1)' }).click();
+  await brandChoices.getByRole('button', { name: 'ล้างคำค้น' }).click();
+  await expect(brandChoices.getByLabel('เหนือ', { exact: true })).toBeChecked();
+  await expect(brandChoices.getByLabel('ใต้', { exact: true })).toBeChecked();
+  await brandChoices.getByLabel('เหนือ', { exact: true }).uncheck();
+  await expect(groupChoices.getByRole('checkbox')).toHaveCount(1);
+  await expect.poll(() => lastTargets).toEqual([{ type: 'brand', id: 'b1' }]);
+  await expect(summary).toContainText('สรุปขอบเขต: โปรโมชันนี้ใช้กับ 4 โครงการ');
+  await expect(summary).not.toContainText('ยกเว้น');
+  await dialog.getByLabel('ทุกโครงการที่เปิดใช้งาน', { exact: true }).check();
+  await expect(summary).toContainText('สรุปขอบเขต: โปรโมชันนี้ใช้กับ 8 โครงการ');
+  await expect(summary.locator('.promo-resolved-pills li')).toHaveCount(6);
+  await summary.getByText('ดูรายชื่อโครงการทั้งหมด (8)').click();
+  await summary.getByRole('searchbox').fill('โครงการ 8');
+  await expect(summary.locator('.promo-scope-all li')).toHaveCount(1);
+  await expect(summary.locator('.promo-scope-all li')).toHaveText('โครงการ 8');
+});
+
+test('a legacy audience and saved model remain editable when project filters have changed', async ({ page }) => {
+  const data = await fixture(page);
+  Object.assign(data.row, { promotion_tier: 'campaign', owning_brand_id: null, targets: [{ type: 'commercial_type', id: assetId }] });
+  await page.route(`**${api}/promotions/references`, route => route.fulfill({ json: { data: { projects: scope.items,
+    commercial_types: [{ id: assetId, project_uuid: projectId, label: { th: 'แบบบ้านเดิม' } }] } } }));
+  await page.goto(`/promotions?promotion=${promotionId}`);
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'แก้ไขขอบเขตและช่วงเวลา' }).click();
+  await expect(dialog.getByLabel('กลุ่มเป้าหมาย', { exact: true })).toHaveValue('investor');
+  await expect(dialog.getByRole('group', { name: 'แบบบ้าน / แบบห้อง' })).toContainText('แบบบ้านเดิม · รายการเดิมที่อยู่นอกตัวกรอง');
+  await dialog.getByRole('button', { name: 'บันทึกร่างโปรโมชัน' }).click();
+  await expect.poll(() => data.writes.find(write => write.method === 'PATCH')?.body.targets).toEqual([{ type: 'commercial_type', id: assetId }]);
+});
+
 for (const kind of ['project', 'brand'] as const) {
   test(`${kind} contextual Promotions tab follows the intended order and overview links preserve context`, async ({ page }) => {
     const data = await fixture(page, kind);
@@ -306,6 +398,28 @@ test('partial promotion references remain redacted and cannot be edited across h
   await expect(dialog.getByRole('button', { name: 'บันทึกร่างโปรโมชัน', exact: true })).toHaveCount(0);
   expect(data.writes).toEqual([]);
   await fitsWorkspace(page);
+});
+
+test('read-only promotion details cap project chips and search only the visible projects', async ({ page }) => {
+  const data = await fixture(page, 'project', 'viewer');
+  const visible = Array.from({ length: 8 }, (_, i) => ({ id: 'visible-' + i, public_id: 'prj_visible_' + i,
+    label: { th: 'โครงการที่มองเห็น ' + (i + 1) } }));
+  Object.assign(data.row, { can_edit: false, applicability_complete: false, audience: 'rentnex_invest',
+    scope: { ...scope, items: visible, count: 12, applicability_complete: false } });
+  await page.goto(`/promotions?promotion=${promotionId}`);
+  const dialog = page.getByRole('dialog');
+  const summary = dialog.getByRole('region', { name: text.promotion_resolved_projects, exact: true });
+  await expect(summary).toContainText('สรุปขอบเขต: โปรโมชันนี้ใช้กับ 12 โครงการ');
+  await expect(summary.locator('.promo-resolved-pills li')).toHaveCount(6);
+  await summary.getByText('ดูรายชื่อโครงการที่คุณมีสิทธิ์ดู (8)', { exact: true }).click();
+  await summary.getByRole('searchbox').fill('โครงการที่มองเห็น 8');
+  await expect(summary.locator('.promo-scope-all li')).toHaveCount(1);
+  await expect(summary.locator('.promo-scope-all li')).toHaveText('โครงการที่มองเห็น 8');
+  await expect(dialog).toContainText('นักลงทุนปล่อยเช่า (RentNex Invest)');
+  await expect(dialog).toContainText('ตรวจสอบข้อมูลและข้อกฎหมายของฉบับนี้ก่อนเผยแพร่');
+  await expect(dialog.getByRole('button', { name: 'แก้ไขขอบเขตและช่วงเวลา' })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'บันทึกร่างโปรโมชัน' })).toHaveCount(0);
+  expect(data.writes).toEqual([]);
 });
 
 test('legacy suggestion copies only text into the contextual brand editor', async ({ page }) => {

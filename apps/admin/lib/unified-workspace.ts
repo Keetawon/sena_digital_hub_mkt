@@ -150,7 +150,7 @@ export const workspaceText = {
   "activity_log_empty": "ยังไม่มีรายการในบันทึกการใช้งาน",
   "retry": "ลองใหม่",
   "search": "ค้นหา",
-  "phase": "เฟส REM",
+  "phase": "เฟส",
   "required": "จำเป็น",
   "recommended": "แนะนำ",
   "searchFaq": "ค้นหาคำตอบ",
@@ -203,8 +203,8 @@ export type WorkspaceEntity = {
   overview: { promotions?: import("../components/contextual-promotions").PromotionSummary | null; readiness: { required: WorkspaceItem[]; recommended: WorkspaceItem[] }; tasks: WorkspaceItem[]; changes_since_publication: import("../components/content-history").ContentEvent[]; preview_target: WorkspaceTarget | null };
 };
 export const tabLabels: Record<WorkspaceTab, string> = {
-  overview: workspaceText.overview, data: workspaceText.data, "unit-types": workspaceText.unitTypes,
-  promotions: workspaceText.promotion_tab, media: workspaceText.media, faq: workspaceText.faq, history: workspaceText.history,
+  overview: workspaceText.overview, data: "ข้อมูลหลัก", "unit-types": "แบบบ้าน/ห้อง",
+  promotions: "โปรโมชัน", media: "รูปและสื่อ", faq: workspaceText.faq, history: workspaceText.history,
 };
 export function workspaceName(value: LocalizedName | string | null | undefined) {
   return typeof value === "string" ? value : value?.th || value?.en || "\u2014";

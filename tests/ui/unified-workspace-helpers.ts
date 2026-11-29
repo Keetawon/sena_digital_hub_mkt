@@ -45,7 +45,7 @@ export async function mockWorkspaceProjection(page: Page, sources: FixtureSource
 export async function openWorkspaceTab(page: Page, tab: 'data' | 'supplementary' | 'media' | 'unit-types' | 'history') {
   const target = tab === 'supplementary' ? 'data' : tab;
   await page.locator('#workspace-tab-' + target).click();
-  if (tab === 'supplementary') await page.getByRole('button', { name: workspaceText.supplementary, exact: true }).click();
+  if (tab === 'supplementary') await page.getByRole('button', { name: 'SEO และหลักฐานเว็บเดิม', exact: true }).click();
   if (tab === 'media') await page.getByRole('button', { name: workspaceText.canonicalMedia, exact: true }).click();
   if (tab === 'history') { const editor = page.locator('.workspace-persistent-editor'); if (await editor.getAttribute('open') === null) await editor.locator(':scope > summary').click(); }
 }

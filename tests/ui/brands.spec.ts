@@ -51,11 +51,11 @@ async function role(page: Page, value: 'admin' | 'editor' | 'publisher' | 'viewe
 }
 
 async function createBrand(page: Page, data: Awaited<ReturnType<typeof fixture>>) {
-  await page.getByRole('button', { name: 'ดูแบรนด์จากต้นทาง', exact: true }).click();
-  await page.getByLabel('ค้นหาแบรนด์ต้นทาง', { exact: true }).fill(data.sourceId);
-  const source = page.locator('#brand-source-picker li').filter({ has: page.getByRole('heading', { name: data.name, exact: true }) });
-  await source.getByRole('button', { name: 'นำแบรนด์นี้เข้าระบบ', exact: true }).click();
-  await expect(page).toHaveURL(url => /^\/website\/brand\/[^/]+$/.test(url.pathname) && url.searchParams.get('tab') === 'data' && url.searchParams.get('section') === 'identity');
+  await page.getByLabel('ค้นหาชื่อหรือรหัสแบรนด์', { exact: true }).fill(data.sourceId);
+  const sources = page.locator('.brand-source-exceptions');
+  await sources.locator('summary').click();
+  await sources.locator('[data-brand-source]').filter({hasText:data.sourceId}).getByRole('button', {name:'+ สร้างฉบับร่างแบรนด์นี้', exact:true}).click();
+  await expect(page).toHaveURL(url => /^\/website\/brand\/[^/]+$/.test(url.pathname) && url.searchParams.get('tab') === 'data');
   await expect(page.locator('#workspace-tab-data')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByLabel('ชื่อแบรนด์ที่ใช้เผยแพร่')).toHaveValue('');
   return detail(page, entityRef(page, 'brand')!);
@@ -101,6 +101,16 @@ test(`admin registers a brand, editors prepare logos and publisher versions stay
     await page.goto('/?view=brands');
     await role(page, 'admin');
     const brand = await createBrand(page, data);
+    for (const title of ['อัตลักษณ์และโลโก้แบรนด์','ข้อมูลการตลาดของแบรนด์','ช่องทางติดต่อแบรนด์','โครงการในแบรนด์จาก REM']) {
+      await expect(page.getByRole('heading',{ name:title, exact:true })).toBeVisible();
+    }
+    await expect(page.locator('h1')).toHaveCount(1);
+    await expect(page.locator('.entity-embedded-brand .brand-legacy-content-link')).toHaveCount(0);
+    await expect(page.locator('[data-brand-section="projects"]')).toContainText(data.projectId);
+    const tagline = page.locator('[data-workspace-field="section.brand_tagline"]');
+    await expect(tagline.getByLabel('เนื้อหาภาษาไทย',{exact:true})).toHaveAttribute('maxlength','300');
+    await expect(tagline.getByLabel('เนื้อหาภาษาอังกฤษ (English)',{exact:true})).toHaveAttribute('maxlength','300');
+    await expect(page.locator('[data-workspace-field="section.project_intro"]')).toHaveCount(0);
     await expect(page.locator('.brand-logo-slot')).toHaveCount(4);
     for (const [slot, label] of [['logo_primary', 'โลโก้หลัก'], ['logo_white', 'โลโก้สีขาว'], ['logo_mono', 'โลโก้ขาวดำ'], ['favicon', 'ไอคอนเว็บไซต์ (favicon)']]) {
       const element = page.locator(`.brand-logo-slot[data-logo-role="${slot}"]`);
@@ -140,8 +150,8 @@ test(`admin registers a brand, editors prepare logos and publisher versions stay
     await expect(preview.getByRole('heading', { name: data.name, exact: true })).toBeVisible();
     await expect(preview.getByRole('img')).toHaveAttribute('alt', 'โลโก้สมมติสำหรับทดสอบเท่านั้น');
     await expect(preview).toContainText('แบรนด์สมมติสำหรับทดสอบการจัดการเนื้อหาและโลโก้เท่านั้น');
-    await expect(page.locator('.detail-heading')).toContainText(data.sourceId);
-    await expect(page.locator('.detail-heading')).not.toContainText(brand.public_brand_id);
+    await expect(page.locator('#brand-source')).toContainText(data.sourceId);
+    await expect(page.locator('#brand-source')).not.toContainText(brand.public_brand_id);
     await openWorkspaceTab(page, 'history');
     const publishButton = page.locator('.brand-readiness').getByRole('link', { name: workflowText.queue, exact: true });
     if (viewport.width === 1366) await page.evaluate(() => window.scrollTo(0, 600));
@@ -162,8 +172,8 @@ test(`admin registers a brand, editors prepare logos and publisher versions stay
     await expect(page.getByLabel('ชื่อแบรนด์ที่ใช้เผยแพร่')).toHaveValue(`${data.name} ฉบับใหม่`);
     await page.getByRole('button', { name: 'บันทึกข้อมูลแบรนด์', exact: true }).click();
     await expect(page.getByRole('button', { name: 'บันทึกข้อมูลแบรนด์', exact: true })).toBeDisabled();
-    await expect(page.locator('.detail-heading').getByText('มีการแก้ไขรอเผยแพร่', { exact: true })).toBeVisible();
-    await expect(page.locator('.detail-heading').getByText('เผยแพร่แล้ว', { exact: true })).toBeVisible();
+    await expect(page.locator('#brand-content-form .brand-statuses').getByText('มีการแก้ไขรอเผยแพร่', { exact: true })).toBeVisible();
+    await expect(page.locator('#brand-content-form .brand-statuses').getByText('เผยแพร่แล้ว', { exact: true })).toBeVisible();
     expect((await (await page.request.get(publicPath)).json()).data).toEqual(first.data);
     await page.goto('/?view=brands');
     await page.locator('#brand-search').fill(data.sourceId);
@@ -173,7 +183,7 @@ test(`admin registers a brand, editors prepare logos and publisher versions stay
     await role(page, 'publisher');
     await publish(page, brand.public_brand_id, 'เผยแพร่แบรนด์สมมติครั้งที่สอง', { before: data.name, after: `${data.name} ฉบับใหม่` });
     await page.goto(`/?brand=${brand.public_brand_id}`);
-    await expect(page.locator('.detail-heading').getByText('มีการแก้ไขรอเผยแพร่', { exact: true })).toHaveCount(0);
+    await expect(page.locator('#brand-content-form .brand-statuses').getByText('มีการแก้ไขรอเผยแพร่', { exact: true })).toHaveCount(0);
     expect((await (await page.request.get(publicPath)).json()).data.public_name.th).toBe(`${data.name} ฉบับใหม่`);
     const rollback = await sourceHistory(page, 'brand', brand.public_brand_id);
     await rollback.locator(`[data-source-version="${firstVersion}"]`).click();
@@ -187,8 +197,8 @@ test(`admin registers a brand, editors prepare logos and publisher versions stay
     const history = await sourceHistory(page, 'brand', brand.public_brand_id);
     await confirmSourceCommand(page, history.getByRole('button', { name: workflowText.withdraw_page, exact: true }), 'สิ้นสุดการทดสอบแบรนด์สมมติ');
     await page.goto(`/?brand=${brand.public_brand_id}`);
-    await expect(page.locator('.detail-heading').getByText('หยุดแสดง', { exact: true })).toBeVisible();
-    await expect(page.locator('.detail-heading').getByText('มีการแก้ไขรอเผยแพร่', { exact: true })).toHaveCount(0);
+    await expect(page.locator('#brand-content-form .brand-statuses').getByText('หยุดแสดง', { exact: true })).toBeVisible();
+    await expect(page.locator('#brand-content-form .brand-statuses').getByText('มีการแก้ไขรอเผยแพร่', { exact: true })).toHaveCount(0);
     expect((await page.request.get(publicPath)).status()).toBe(404);
     expect((await page.request.get('/api/hub/v1/projects?unexpected=1')).status()).toBe(404);
     expect((await page.request.get(`/api/hub/v1/projects?brand_id=${brand.public_brand_id}&brand_id=x`)).status()).toBe(404);
@@ -271,7 +281,7 @@ test('brand requests, exact project association, viewer permissions and mobile l
     await role(page, 'admin');
     await expect.poll(() => page.locator('#brand-requests').evaluate(element => {
       const grid = document.querySelector('.km-brand-grid, .brand-completeness-table');
-      return !!grid && !!(element.compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING);
+      return !!grid && !!(grid.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING);
     })).toBe(true);
     await expect(page.locator('#brand-requests .count')).not.toHaveText('0');
     const created = await page.request.post('/api/hub/v1/admin/brands', { headers, data: { rem_brand_id: data.sourceId } });

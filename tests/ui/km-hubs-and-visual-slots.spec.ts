@@ -84,7 +84,7 @@ test('2.2 KM กลุ่มโครงการ shows member projects & phase 
           contacts: [],
           translations: [],
           sections: savedGroupBody
-            ? [{ id: '10000000-0000-4000-8000-000000000001', section_key: 'section.project_intro', revision: 1, state: 'DRAFT', version: { version_no: 1, body: (savedGroupBody as any).changes.body, state: 'DRAFT', source_ref: null, ai_exposure: 'open', created_at: '2026-11-25T10:00:00Z' }, history: [] }]
+            ? [{ id: '10000000-0000-4000-8000-000000000001', section_key: 'section.group_overview', revision: 1, state: 'DRAFT', version: { version_no: 1, body: (savedGroupBody as any).changes.body, state: 'DRAFT', source_ref: null, ai_exposure: 'open', created_at: '2026-11-25T10:00:00Z' }, history: [] }]
             : [],
         },
       },
@@ -108,10 +108,12 @@ test('2.2 KM กลุ่มโครงการ shows member projects & phase 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole('link', { name: 'แก้ไข KM กลุ่ม', exact: true }).click();
   await expect(page).toHaveURL(/\/website\/project_group\/GRP-FLEXI-CNK\?tab=data$/);
-  await expect(page.getByText('โครงการสมาชิกและเฟสในกลุ่มนี้ (2 เฟส REM)', { exact: true })).toBeVisible();
-  await page.locator('#section-body-section\\.project_intro-th').fill('คอนโดใกล้รถไฟฟ้าเชื่อมต่อสาทร รองรับทั้งเฟส 1 และเฟส 2');
+  await expect(page.getByText('โครงการสมาชิกและเฟสในกลุ่มนี้ (2 เฟส)', { exact: true })).toBeVisible();
+  await expect(page.locator('.workspace-phase-picker')).toHaveCount(0);
+  await expect(page.locator('#section-body-section\\.group_location-th')).toBeVisible();
+  await page.locator('#section-body-section\\.group_overview-th').fill('คอนโดใกล้รถไฟฟ้าเชื่อมต่อสาทร รองรับทั้งเฟส 1 และเฟส 2');
   await page.getByRole('button', { name: 'บันทึกเนื้อหา', exact: true }).click();
-  await expect(page.locator('#section-body-section\\.project_intro-th')).toHaveValue('คอนโดใกล้รถไฟฟ้าเชื่อมต่อสาทร รองรับทั้งเฟส 1 และเฟส 2');
+  await expect(page.locator('#section-body-section\\.group_overview-th')).toHaveValue('คอนโดใกล้รถไฟฟ้าเชื่อมต่อสาทร รองรับทั้งเฟส 1 และเฟส 2');
   expect((savedGroupBody as any)?.changes?.body?.th).toBe('คอนโดใกล้รถไฟฟ้าเชื่อมต่อสาทร รองรับทั้งเฟส 1 และเฟส 2');
 });
 
@@ -204,7 +206,7 @@ test('2.3 Project unit-types collapses 40 legacy floor-plan suggestions with ima
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test('2.5 Detail screens across Project, Brand, and Corporate provide guided steppers, next-step flow, and FAQ status filters without overflow', async ({ page }) => {
+test('2.5 Project and corporate workspaces support category deep links and FAQ filters on desktop and mobile', async ({ page }) => {
   await enterAs(page, 'editor');
   const projects = (await (await page.request.get('/api/hub/v1/admin/projects')).json()).data;
   const project = projects[0];
@@ -217,25 +219,26 @@ test('2.5 Detail screens across Project, Brand, and Corporate provide guided ste
 
       await page.goto(`/website/project/${publicId}?tab=data`);
       await expect(page.locator('.workspace-hub-crumb')).toHaveAttribute('href', '/website?view=projects');
-      await expect(page.locator('#workspace-tab-data .workspace-tab-step')).toBeVisible();
-
-      const projectSteps = page.getByRole('group', { name: 'ขั้นตอนข้อมูลโครงการ', exact: true });
-      await expect(projectSteps.locator('.km-step-group-btn')).toHaveCount(5);
-      await projectSteps.getByRole('button', { name: /ขั้นที่ 2.*เรื่องเล่าและข้อมูลจำเพาะ/ }).click();
-      await expect(page.locator('.content-tabs button[aria-current="page"]')).toHaveText('เนื้อหาและจุดขาย');
-      await expect(page.locator('.km-section-guide')).toContainText('เรื่องเล่าและจุดขายหลัก');
-      await expect(page.locator('.workspace-flow-footer')).toBeVisible();
+      await expect(page.locator('h1:visible')).toHaveCount(1);
+      await expect(page.locator('.workspace-tab-step, .km-step-groups, .km-substep-bar, .workspace-flow-footer')).toHaveCount(0);
+      const categories = page.getByRole('navigation', { name: 'ส่วนเนื้อหา' });
+      await expect(categories.getByRole('button')).toHaveCount(6);
+      await categories.getByRole('button', { name: 'แนวคิด จุดขาย และข้อมูลจำเพาะ' }).click();
+      await expect(page).toHaveURL(/section=story_specs/);
+      await page.getByRole('button', { name: 'อาคาร', exact: true }).click();
+      await expect(page).toHaveURL(/section=buildings/);
+      await page.goto(`/website/project/${publicId}?section=buildings`);
+      await expect(categories.locator('[aria-current="page"]')).toHaveText('แนวคิด จุดขาย และข้อมูลจำเพาะ');
+      await expect(page.getByRole('button', { name: 'เพิ่มอาคาร', exact: true })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
   }
 
-  // Verify Corporate guided stepper + next-step flow
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/website/corporate/sena?tab=data');
   await expect(page.locator('.workspace-hub-crumb')).toHaveAttribute('href', '/website?view=businesses');
-  const corpSteps = page.getByRole('group', { name: 'ขั้นตอนการกรอกเนื้อหาในระดับนี้', exact: true });
-  await expect(corpSteps.locator('.km-step-group-btn')).toHaveCount(3);
-  await page.getByRole('button', { name: 'ถัดไปในหมวดข้อมูล: ช่องทางติดต่อองค์กร →', exact: true }).click();
+  await expect(page.locator('.workspace-phase-picker')).toHaveCount(0);
+  await page.getByRole('navigation', { name: 'หมวดเนื้อหา KM' }).getByRole('button', { name: 'ช่องทางติดต่อองค์กร', exact: true }).click();
   await expect(page.locator('.content-tabs button[aria-current="page"]')).toHaveText('ช่องทางติดต่อองค์กร');
 
   // Verify FAQ status filter pills

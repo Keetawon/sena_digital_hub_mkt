@@ -69,18 +69,18 @@ for (const width of [1280, 390]) {
     await expect(page.getByRole('heading', { name: `จุดขายสมมติ ${width}`, exact: true })).toBeVisible();
     await fits(page); await page.screenshot({ path: `artifacts/project-content-phase2/narrative-${width}.png`, fullPage: true });
 
-    await page.getByRole('button', { name: 'ภาษาอังกฤษ', exact: true }).click();
+    await page.getByRole('button', { name: 'ตรวจทานคำแปลภาษาอังกฤษ', exact: true }).click();
     const translation = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'แนะนำโครงการ', exact: true }) });
     await translation.getByRole('button', { name: 'ตรวจคำแปล', exact: true }).click();
     await translation.getByLabel('คำแปลภาษาอังกฤษที่ยืนยัน').fill(`Synthetic project ${width} for living`);
     await translation.getByRole('button', { name: 'ยืนยันตรวจภาษาอังกฤษ' }).click();
     await expect(translation.getByText('ตรวจภาษาอังกฤษแล้ว', { exact: true })).toBeVisible();
     await fits(page); await page.screenshot({ path: `artifacts/project-content-phase2/english-${width}.png`, fullPage: true });
-    await page.getByRole('button', { name: 'เนื้อหาและจุดขาย', exact: true }).click();
+    await page.getByRole('button', { name: 'แนวคิด จุดขาย และข้อมูลจำเพาะ', exact: true }).click();
     await submitItem(page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'แนะนำโครงการ', exact: true }) }), 'section');
     await expect(page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'แนะนำโครงการ', exact: true }) })).toContainText(workspaceText.IN_REVIEW);
 
-    await page.getByRole('button', { name: 'ช่องทางติดต่อ', exact: true }).click();
+    await page.getByRole('button', { name: 'ช่องทางติดต่อ กฎหมาย และการขาย/ลงทุน', exact: true }).click();
     await page.getByRole('button', { name: 'เพิ่มช่องทางติดต่อ', exact: true }).click();
     await page.locator('#contact-value').fill('02-000-0000');
     await page.locator('#contact-label-th').fill(`ติดต่อทดสอบ ${width}`);

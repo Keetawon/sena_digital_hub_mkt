@@ -37,8 +37,8 @@ function isSectionDraftDirty(draft: SectionDraft, item: ContentField, current?: 
   );
 }
 
-export function ContentNarrative({ projectId = "", projectRowId, apiBase, heading, corporate = false, standaloneBusiness = false, sections, points, fields, canEdit, onChanged, onEditingChange, showPoints = true }: {
-  showPoints?: boolean; corporate?: boolean; standaloneBusiness?: boolean; projectId?: string; projectRowId?: string; apiBase?: string; heading?: string; sections: NarrativeSection[]; points: SellingPoint[]; fields: ContentField[]; canEdit: boolean;
+export function ContentNarrative({ projectId = "", projectRowId, apiBase, heading, scope = "project", corporate = false, standaloneBusiness = false, sections, points, fields, canEdit, onChanged, onEditingChange, showPoints = true }: {
+  scope?: "brand" | "project_group" | "project"; showPoints?: boolean; corporate?: boolean; standaloneBusiness?: boolean; projectId?: string; projectRowId?: string; apiBase?: string; heading?: string; sections: NarrativeSection[]; points: SellingPoint[]; fields: ContentField[]; canEdit: boolean;
   onChanged: () => Promise<void>; onEditingChange: (value: boolean) => void;
 }) {
   const [drafts, setDrafts] = useState<Record<string, SectionDraft>>({});
@@ -51,7 +51,15 @@ export function ContentNarrative({ projectId = "", projectRowId, apiBase, headin
   }
   const [point, setPoint] = useState<SellingPoint | null>(null);
   const [pending, setPending] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
-  const activeSections = fields.filter(item => item.entity === "section" && item.status === "active" && (corporate ? item.field_key.startsWith("section.corporate_") : standaloneBusiness ? item.field_key.startsWith("section.business_") : !item.field_key.startsWith("section.corporate_") && !item.field_key.startsWith("section.business_")));
+  const family = corporate ? "corporate" : standaloneBusiness ? "business" : scope === "project_group" ? "group" : scope;
+  const activeSections = fields.filter(item => {
+    if (item.entity !== "section" || item.status !== "active") return false;
+    const scopedFamily = /^section\.(brand|group|corporate|business)_/.exec(item.field_key)?.[1] ?? "project";
+    return scopedFamily === family;
+  }).sort((a, b) => a.sort - b.sort || a.field_key.localeCompare(b.field_key));
+  const legacySections = scope === "brand" || scope === "project_group"
+    ? sections.filter(section => section.section_key && !activeSections.some(item => item.field_key === section.section_key))
+    : [];
   const dirtyKeys = Object.keys(drafts);
   const anySectionDirty = dirtyKeys.length > 0;
   useEffect(() => { onEditingChange(Boolean(anySectionDirty || point || pending || workflowActive)); return () => onEditingChange(false); }, [anySectionDirty, point, pending, workflowActive, onEditingChange]);
@@ -130,7 +138,7 @@ export function ContentNarrative({ projectId = "", projectRowId, apiBase, headin
   const allExpanded = activeSections.every(item => !collapsed[item.field_key]);
   return <section className="content-section">
     <div className="content-toolbar content-section-header-bar">
-      <h2>{heading ?? "เนื้อหาและจุดขาย"}</h2>
+      {heading !== "" && <h2>{heading ?? "เนื้อหาและจุดขาย"}</h2>}
       {activeSections.length > 1 && (
         <div className="content-collapse-all-group" role="group" aria-label="ย่อหรือขยายหมวดเนื้อหาทั้งหมด">
           <button
@@ -161,7 +169,7 @@ export function ContentNarrative({ projectId = "", projectRowId, apiBase, headin
       const isDirty = Boolean(drafts[item.field_key]);
       const isCollapsed = Boolean(collapsed[item.field_key]);
       const previewText = (draft.body.th || current?.version.body.th || "").trim();
-      return <article className="content-card content-section-card" key={item.field_key} data-workspace-field={item.field_key} data-collapsed={isCollapsed} tabIndex={-1}>
+      return <article className="content-card content-section-card" key={item.field_key} data-workspace-field={item.field_key} data-workspace-item={current?.id} data-collapsed={isCollapsed} tabIndex={-1}>
         <div className="content-card-head">
           <div className="content-card-title-wrap">
             <div className="content-label"><h3>{item.label.th}</h3><FieldInfo field={item} /></div>
@@ -194,7 +202,7 @@ export function ContentNarrative({ projectId = "", projectRowId, apiBase, headin
                 onSubmit={event => { event.preventDefault(); void saveSection(item.field_key, draft); }}
               >
                 <fieldset disabled={pending || !canEdit || frozen}>
-                  <BilingualInput id={`section-body-${item.field_key}`} field={item} value={draft.body} onChange={body => updateSectionDraft(item, current, { body })} rows={4} />
+                  <BilingualInput id={`section-body-${item.field_key}`} field={item} value={draft.body} onChange={body => updateSectionDraft(item, current, { body })} rows={4} titledCard />
                   <div className="content-two-columns">
                     <label className="content-input">แหล่งอ้างอิง<textarea rows={1} maxLength={1000} value={draft.source} onChange={event => updateSectionDraft(item, current, { source: event.target.value.replace(/[\r\n]+/g, " ") })} /></label>
                     <ExposureInput value={draft.exposure} onChange={exposure => updateSectionDraft(item, current, { exposure })} />
@@ -233,6 +241,19 @@ export function ContentNarrative({ projectId = "", projectRowId, apiBase, headin
         )}
       </article>;
     })}</div>
+    {legacySections.length > 0 && <details className="content-card">
+      <summary>เนื้อหาจากหัวข้อเดิม ({legacySections.length})</summary>
+      {legacySections.map(section => <article key={section.id} data-workspace-item={section.id} data-workspace-field={section.section_key} tabIndex={-1}>
+        <h3>{fields.find(item => item.field_key === section.section_key)?.label.th || section.section_key}</h3>
+        <p className="content-state">{stateLabel(section.state)} · ฉบับ {section.version.version_no}</p>
+        <p className="content-preserve">{section.version.body.th}</p>
+        {section.version.body.en && <p className="content-preserve" lang="en">{section.version.body.en}</p>}
+        <details><summary>ประวัติเนื้อหา</summary>{section.history.map(version => <div key={version.version_no}>
+          <strong>ฉบับ {version.version_no} · {contentDate(version.created_at)}</strong>
+          <p className="content-preserve">{version.body.th}</p><p className="content-preserve" lang="en">{version.body.en}</p>
+        </div>)}</details>
+      </article>)}
+    </details>}
     {showPoints && <><div className="content-toolbar"><h2>จุดขาย {points.length}/6 ข้อ</h2>{canEdit && !editing && <button className="button secondary" disabled={points.length >= 6 || pending || Boolean(workflowActive)} onClick={() => { setPoint({ point_key: "", revision: 0, title: {}, detail: {}, icon_code: "check", linked_feature_code: null, linked_fact_keys: [], sort: points.length + 1, state: "DRAFT", ai_exposure: "open" }); setError(""); }}>เพิ่มจุดขาย</button>}</div><p className="field-help">ต้องมี 3–6 ข้อ ชื่อจุดขายไม่เกิน 60 ตัวอักษร เชื่อมข้อเท็จจริงแทนการพิมพ์ตัวเลขในข้อความ</p>
     {point && <form ref={pointForm} inert={Boolean(workflowActive)} onSubmit={event => { event.preventDefault(); void mutatePoint(point.point_key ? `${base}/selling-points/${point.point_key}` : `${base}/selling-points`, point.point_key ? "PUT" : "POST", { expected_revision: point.revision, changes: pointChanges() }); }}><fieldset disabled={pending || !canEdit || pointFrozen}>
       <BilingualInput id="point-title" field={field("selling_point.title")} value={point.title} onChange={title => setPoint({ ...point, title })} maxLength={60} rows={2} />

@@ -66,7 +66,7 @@ WORKSPACE_FUNCTIONS = {
     'hub.website_text_latest', 'hub.website_text_numeric', 'hub.workspace_actor',
     'hub.workspace_admin', 'hub.workspace_confirmed_groups', 'hub.workspace_faq',
     'hub.workspace_faq_impact', 'hub.workspace_faq_scope_access', 'hub.workspace_faq_scope_allowed',
-    'hub.workspace_faq_target', 'hub.workspace_faq_visible', 'hub.workspace_field_target',
+    'hub.workspace_faq_target', 'hub.workspace_faq_visible', 'hub.workspace_field_target', 'hub.section_scope_kind',
     'hub.workspace_history_action', 'hub.workspace_history_contexts', 'hub.workspace_history_event',
     'hub.workspace_history_fields', 'hub.workspace_history_matches', 'hub.workspace_history_visible',
     'hub.workspace_legacy_faq_candidates', 'hub.workspace_missing_fact_cells', 'hub.workspace_name', 'hub.workspace_page',
@@ -234,7 +234,7 @@ COMMERCIAL_FUNCTIONS = {'hub.' + name for name in (
     'project_commercial_snapshot', 'project_disclosure_comparison', 'project_commercial_readiness', 'save_project_commercial',
     'review_project_commercial', 'project_current_commercial', 'project_commercial_workspace', 'track_project_commercial_translation',
     'promotion_references', 'validate_promotion_targets', 'promotion_target_projects', 'promotion_banners',
-    'promotion_banner_changed', 'track_promotion_translation', 'promotion_owner_guard',
+    'promotion_banner_changed', 'track_promotion_translation', 'promotion_owner_guard', 'promotion_issue_code',
     'promotion_scope_projects', 'validate_promotion_scope', 'promotion_scope_snapshot',
     'promotion_scope_access', 'promotion_scope_visible', 'promotion_resolve',
     'promotion_benefit_items_valid', 'promotion_benefit_sync', 'promotion_require_scope', 'promotion_filter_matches',
@@ -661,7 +661,7 @@ def test_workflow_function_inventory_has_only_nine_runtime_entry_points():
 def test_multi_tier_promotion_helpers_have_no_runtime_execute_grants():
     from test_permission_baseline import disposable_operator
     signatures = (
-        'hub.promotion_benefit_items_valid(jsonb)', 'hub.promotion_benefit_sync()',
+        'hub.promotion_benefit_items_valid(jsonb)', 'hub.promotion_benefit_sync()', 'hub.promotion_issue_code()',
         'hub.promotion_scope_projects(jsonb)', 'hub.validate_promotion_scope(jsonb)',
         'hub.promotion_require_scope(jsonb,text)',
         'hub.promotion_require_project_ids(text[],text)', 'hub.promotion_frozen_scope_guard()',

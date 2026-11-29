@@ -26,10 +26,12 @@ Revision = Annotated[int, Field(strict=True, ge=1, le=2147483647)]
 BenefitType = Literal["discount_amount", "discount_pct", "free_transfer_fee", "free_common_fee", "furniture", "cashback", "rate_subsidy", "gift", "other"]
 BenefitUnit = Literal["THB", "percent", "months", "items"]
 PromotionTier = Literal["campaign", "corporate", "brand", "project_group", "project"]
+Audience = Literal["general", "livnex", "rentnex", "rentnex_invest", "existing_resident", "investor"]
 ShortLocalized = dict[Locale, Annotated[str, StringConstraints(strict=True, max_length=300, pattern=r"^[^\x00]*$")]]
 UnitNote = dict[Locale, Annotated[str, StringConstraints(strict=True, max_length=2000, pattern=r"^[^\x00]*$")]]
 CampaignSlug = Annotated[str, StringConstraints(strict=True, max_length=120, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")]
 ProgrammeKey = Annotated[str, StringConstraints(strict=True, max_length=80, pattern=r"^[A-Za-z][A-Za-z0-9_-]*$")]
+PromotionCode = Annotated[str, StringConstraints(strict=True, pattern=r"^[A-Z0-9][A-Z0-9_-]{0,79}$")]
 
 
 def offset_timestamp(value):
@@ -128,7 +130,7 @@ class DraftFields(PromotionScope):
     highlight_badge: ShortLocalized = Field(default_factory=dict)
     unit_scope_note: UnitNote = Field(default_factory=dict)
     benefit_items: list[BenefitItem] = Field(default_factory=list, max_length=20)
-    audience: Literal["general", "investor", "livnex"] = "general"
+    audience: Audience = "general"
     booking_from: date | None = None
     booking_to: date | None = None
     transfer_from: date | None = None
@@ -170,7 +172,7 @@ class PromotionSuggestion(Input):
 class CreatePromotion(DraftFields):
     synthetic: Annotated[bool, Field(strict=True)] = True
     suggestion: PromotionSuggestion | None = None
-    code: Annotated[str, StringConstraints(strict=True, pattern=r"^[A-Z0-9][A-Z0-9_-]{0,79}$")]
+    code: Annotated[PromotionCode | None, BeforeValidator(lambda value: None if isinstance(value, str) and not value.strip() else value)] = None
 
 
 class PatchPromotion(Input):
@@ -183,7 +185,7 @@ class PatchPromotion(Input):
     highlight_badge: ShortLocalized | None = None
     unit_scope_note: UnitNote | None = None
     benefit_items: list[BenefitItem] | None = Field(default=None, max_length=20)
-    audience: Literal["general", "investor", "livnex"] | None = None
+    audience: Audience | None = None
     targets: list[PromotionTarget] | None = Field(default=None, max_length=100)
     excluded_project_ids: list[UUID] | None = Field(default=None, max_length=100)
     booking_from: date | None = None
@@ -298,6 +300,10 @@ def register_promotion_routes(app, admin, writer, publisher, consumer, database,
             async with database(request, actor) as db:
                 yield db
         except asyncpg.PostgresError as error:
+            if error.constraint_name == "promotion_code_capacity":
+                raise failure(422, "promotion_code_capacity", "รหัสอัตโนมัติของระดับนี้เต็มแล้วสำหรับเดือนนี้ กรุณากำหนดรหัสโปรโมชันเอง") from None
+            if error.constraint_name == "public_promotions_code_key":
+                raise failure(409, "duplicate", "รหัสโปรโมชันนี้มีผู้ใช้แล้ว กรุณาเปลี่ยนรหัสหรือเลือกให้ระบบสร้างรหัสอัตโนมัติ") from None
             if error.sqlstate in {"22023", "22P02", "23503"}:
                 raise failure(422, "invalid_promotion_data", "กรุณาตรวจข้อมูลโปรโมชั่น โครงการ และช่วงเวลา") from None
             raise

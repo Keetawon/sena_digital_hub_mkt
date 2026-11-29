@@ -32,6 +32,8 @@ try {
   console.log('PASS: Phase A project summaries, direct edit action links and optimized workspace/readiness/history projections');
   await connection.query(await readFile(new URL('../supabase/tests/km_dashboard_and_fast_workspace.sql', import.meta.url), 'utf8'));
   console.log('PASS: KM dashboard task/scope summaries, cover-image fallbacks, programme/group data tabs and fast history/task queries');
+  await connection.query(await readFile(new URL('../supabase/tests/workspace_scope_and_speed.sql', import.meta.url), 'utf8'));
+  console.log('PASS: workspace FAQ scope, overview isolation and representative FAQ volume');
   await connection.query(await readFile(new URL('../supabase/tests/event_hub.sql', import.meta.url), 'utf8'));
   console.log('PASS: Event Hub FORCE RLS, 2-tier R2 attachment visibility, co-join workflow and critical change read-receipts');
   // Reuse the existing real publication fixture inside the same rollback as the

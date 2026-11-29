@@ -28,7 +28,7 @@ for (const width of [1280, 390]) {
     await page.getByLabel('อัปโหลดเอกสาร Legal ส่วนตัว').setInputFiles({ name: `synthetic-legal-${width}.png`, mimeType: 'image/png',
       buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGNUje5nwAaYsIoOWgkA2DgBH/WttugAAAAASUVORK5CYII=', 'base64') });
     await expect(page.getByText('อัปโหลดเอกสารส่วนตัวแล้ว กดบันทึกร่างเพื่อแนบกับฉบับนี้', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'ผู้ลงทุน', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'ข้อมูลสำหรับผู้ลงทุน', exact: true })).toBeDisabled();
     await fits(page); await page.screenshot({ path: `artifacts/project-content-phase9/legal-form-${width}.png`, fullPage: true });
     await page.getByRole('button', { name: 'บันทึกร่าง', exact: true }).click();
     await expect(page.getByText('บันทึกร่างแล้ว ตรวจภาษาอังกฤษก่อนส่งตรวจ', { exact: true })).toBeVisible();
@@ -80,7 +80,7 @@ for (const width of [1280, 390]) {
     await page.getByLabel('แหล่งข้อมูล', { exact: true }).selectOption('construction');
     await page.getByRole('button', { name: 'บันทึกร่าง', exact: true }).click();
     await expect(page.getByText('บันทึกร่างแล้ว ตรวจภาษาอังกฤษก่อนส่งตรวจ', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'ผู้ลงทุน', exact: true }).click();
+    await page.getByRole('button', { name: 'ข้อมูลสำหรับผู้ลงทุน', exact: true }).click();
     await expect(page.getByText(/ประมาณการ ไม่รับประกัน/).first()).toBeVisible();
     await expect(page.locator('#section-body-section\\.investor_intro-th')).toBeVisible();
     await expect(page.getByRole('button', { name: 'ย่อ ข้อมูลสำหรับผู้ลงทุน', exact: true })).toBeVisible();
@@ -97,21 +97,21 @@ for (const width of [1280, 390]) {
       title: text, summary: text, conditions_public: text, legal_terms: text, disclaimer: text, benefit_type: 'other', starts_at: '2026-10-01T00:00:00Z', ends_at: '2027-01-01T00:00:00Z' } });
     expect(created.status()).toBe(201); const row = (await created.json()).data;
     await page.goto(`/promotions?promotion=${row.id}`);
-    await expect(page.getByText(/โปรโมชันจริง · ตรวจ DATA และ LEGAL/)).toBeVisible();
+    await expect(page.getByText(/โปรโมชันจริง · ตรวจสอบข้อมูลและข้อกฎหมาย/)).toBeVisible();
     await page.getByRole('button', { name: 'แก้ไขขอบเขตและช่วงเวลา', exact: true }).click();
     await expect(page.locator('#promotion-title')).toBeEnabled(); // One form keeps copy and scope editable together.
     await page.getByLabel('กลุ่มเป้าหมาย', { exact: true }).selectOption('livnex');
     await page.getByRole('button', { name: 'ยกเลิก', exact: true }).click();
     await page.getByRole('button', { name: 'แก้ไขขอบเขตและช่วงเวลา', exact: true }).click();
     await expect(page.getByLabel('กลุ่มเป้าหมาย', { exact: true })).toHaveValue('general');
-    await page.getByLabel('กลุ่มเป้าหมาย', { exact: true }).selectOption('investor');
-    const targets = page.getByRole('group', { name: 'โครงการเพิ่มเติม', exact: true });
+    await page.getByLabel('กลุ่มเป้าหมาย', { exact: true }).selectOption('rentnex_invest');
+    const targets = page.getByRole('group', { name: 'โครงการ', exact: true });
     await targets.getByRole('checkbox').first().check();
     await page.getByLabel('เริ่มจอง', { exact: true }).fill('2026-10-22'); await page.getByLabel('สิ้นสุดจอง', { exact: true }).fill('2026-11-22');
     await page.getByRole('button', { name: 'บันทึกขอบเขตและช่วงเวลา', exact: true }).click();
     await expect(page.getByRole('button', { name: 'แก้ไขขอบเขตและช่วงเวลา', exact: true })).toBeVisible();
     const saved = await read(page, `${api}/promotions/${row.id}`);
-    expect(saved.audience).toBe('investor'); expect(saved.targets.length).toBe(1); expect(saved.booking_to).toBe('2026-11-22');
+    expect(saved.audience).toBe('rentnex_invest'); expect(saved.targets.length).toBe(1); expect(saved.booking_to).toBe('2026-11-22');
     expect(saved.synthetic).toBe(false); expect(saved.readiness.ready).toBe(false);
     await expect(page.getByRole('button', { name: 'ตรวจคำแปล', exact: true })).toHaveCount(5);
     await page.getByRole('button', { name: 'แก้ไขขอบเขตและช่วงเวลา', exact: true }).scrollIntoViewIfNeeded();

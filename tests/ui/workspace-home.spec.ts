@@ -147,27 +147,48 @@ for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark'] as 
   await page.screenshot({ path: `artifacts/unified-workspace/polish-p1/after/clearance-home-enabled-${width}-${colorScheme}.png` });
 });
 
-test('home paginates tasks, projects, buds and brands independently at 6 items per page', async ({ page }) => {
+test('home pages projects and tasks together while retaining filters and scope summaries', async ({ page }) => {
   await enter(page);
-  await page.route('**/api/hub/v1/admin/content/home?*', route => route.fulfill({ json: { data: {
-    ...home,
-    project_total: 8,
-    projects: Array.from({ length: 8 }, (_, idx) => ({
-      ...home.projects[0],
-      ref: `PROJECT-${idx + 1}`,
-      name: { th: `โครงการทดสอบ ${idx + 1}` },
-    })),
-    task_total: 7,
-    tasks: Array.from({ length: 7 }, (_, idx) => ({
-      ...home.tasks[0],
-      id: `returned:section:${idx + 1}`,
-      label: { th: `งานทดสอบที่ ${idx + 1}` },
-    })),
-  } } }));
-  await page.goto('/home');
-  await expect(page.locator('.workspace-project-grid > article')).toHaveCount(6);
-  await expect(page.locator('.workspace-task-list > li')).toHaveCount(6);
-  await page.locator('[data-section-pager="projects"]').getByRole('button', { name: new RegExp(copy.next) }).click();
-  await expect(page.locator('.workspace-project-grid > article')).toHaveCount(2);
-  await expect(page.locator('.workspace-task-list > li')).toHaveCount(6);
+  const projects = Array.from({ length: home.limit + 2 }, (_, index) => ({
+    ...home.projects[0],
+    ref: `PROJECT-${index + 1}`,
+    name: { th: `โครงการทดสอบ ${index + 1}` },
+    href: `/website/project/PROJECT-${index + 1}?tab=data`,
+  }));
+  const tasks = Array.from({ length: home.limit + 1 }, (_, index) => ({
+    ...home.tasks[0],
+    id: `returned:section:${index + 1}`,
+    label: { th: `งานทดสอบที่ ${index + 1}` },
+  }));
+  await page.route('**/api/hub/v1/admin/content/home?*', route => {
+    const params = new URL(route.request().url()).searchParams;
+    const offset = Number(params.get('offset') ?? 0);
+    return route.fulfill({ json: { data: {
+      ...home, offset, project_total: projects.length, task_total: tasks.length,
+      projects: projects.slice(offset, offset + home.limit),
+      tasks: tasks.slice(offset, offset + home.limit),
+    } } });
+  });
+  await page.goto('/home?task=returned');
+  const cards = page.locator('.workspace-project-grid > article');
+  const rows = page.locator('.workspace-task-list > li');
+  const pager = page.getByRole('navigation', { name: copy.home, exact: true });
+  const next = pager.getByRole('link', { name: copy.next, exact: true });
+  const previous = pager.getByRole('link', { name: copy.previous, exact: true });
+  await expect(cards).toHaveCount(home.limit);
+  await expect(rows).toHaveCount(home.limit);
+  await expect(previous).toHaveCount(0);
+  await next.click();
+  await expect(page).toHaveURL(`/home?task=returned&offset=${home.limit}`);
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toContainText(projects[home.limit].name.th);
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText(tasks[home.limit].label.th);
+  await expect(page.getByRole('link', { name: home.brands[0].name.th, exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: `${home.buds[0].code} · ${home.buds[0].name}`, exact: true })).toBeVisible();
+  await expect(next).toHaveCount(0);
+  await previous.click();
+  await expect(page).toHaveURL('/home?task=returned&offset=0');
+  await expect(cards.first()).toContainText(projects[0].name.th);
+  await expect(rows.first()).toContainText(tasks[0].label.th);
 });

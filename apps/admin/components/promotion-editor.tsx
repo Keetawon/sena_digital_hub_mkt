@@ -1,10 +1,11 @@
 "use client";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { request } from "./hub-request";
 import { bangkokISO, dateTime, ErrorSummary, Field, localBangkok } from "./content-operations-shared";
 import { workspaceName, workspaceText as text } from "@/lib/unified-workspace";
 import { contentScopeText } from "@/lib/content-scope-text";
-import { benefitLabels, benefitText, benefitUnits, promotionTextFields as textFields, promotionTiers, promotionWindows as windows, tierOf, type BenefitItem, type PromotionReferences, type PromotionTier } from "./promotion-types";
+import { benefitLabels, benefitText, benefitUnits, promotionAudiences, promotionCodePrefixes, promotionReviewHint, promotionTextFields as textFields, promotionTiers, promotionWindows as windows, tierOf, type BenefitItem, type PromotionReferences, type PromotionTier } from "./promotion-types";
+import { PromotionExclusions, PromotionTargetPicker, PromotionScopeSummary } from "./promotion-scope-picker";
 import type { Promotion, Project, Brand, SuggestionInput } from "./promotions-workspace";
 import type { CommercialPromotion, PromotionScope } from "./promotion-commercial-fields";
 
@@ -33,7 +34,11 @@ export function PromotionEditor({ promotion, projects, brands, references, defau
   const [scopeDirty, setScopeDirty] = useState(Boolean(excludeProject));
   const [copyDirty, setCopyDirty] = useState(false);
   const [scope, setScope] = useState(promotion?.scope), [scopeError, setScopeError] = useState("");
-  const [scopeQuery, setScopeQuery] = useState("");
+  const [inclusionChanged, setInclusionChanged] = useState(false);
+  const [includedProjects, setIncludedProjects] = useState<NonNullable<CommercialPromotion["scope"]>["items"]>([]);
+  const previousInclusion = useRef("");
+  const [scopePending, setScopePending] = useState(false);
+  const [customCode, setCustomCode] = useState(false);
   const [dates, setDates] = useState<Record<keyof typeof windows, string>>({ booking_from: promotion?.booking_from ?? "", booking_to: promotion?.booking_to ?? "", transfer_from: promotion?.transfer_from ?? "", transfer_to: promotion?.transfer_to ?? "" });
   const [items, setItems] = useState<BenefitItem[]>(promotion?.benefit_items?.length ? promotion.benefit_items : [{ benefit_type: promotion?.benefit_type ?? "other", benefit_value: promotion?.benefit_value ?? null, benefit_unit: promotion?.benefit_unit ?? null, label: {} }]);
   const [english, setEnglish] = useState<Record<string, string>>(() => Object.fromEntries(Object.keys(textFields).map(key => [key, promotion?.[key as keyof typeof textFields]?.en ?? ""])));
@@ -47,24 +52,51 @@ export function PromotionEditor({ promotion, projects, brands, references, defau
   function changed() { setCopyDirty(true); onDirty(true); }
   function update(key: keyof typeof value, next: string) { setValue(previous => ({ ...previous, [key]: next })); changed(); }
   function scopeChanged() { setScopeDirty(true); onDirty(true); }
-  function chooseTier(next: PromotionTier) { setTier(next); setTargets([]); setExcluded([]); setProgramme(""); setAllProjects(false); scopeChanged(); }
+  function inclusionEdited() { setInclusionChanged(true); scopeChanged(); }
+  function chooseTier(next: PromotionTier) { setTier(next); setTargets([]); setExcluded([]); setProgramme(""); setAllProjects(false); inclusionEdited(); }
   function benefit(index: number, patch: Partial<BenefitItem>) { setItems(previous => previous.map((item, i) => i === index ? { ...item, ...patch } : item)); changed(); }
   function addBenefit(type = "other", label = "", unit = "") { if (items.length < 20) { setItems(previous => [...previous, { benefit_type: type, benefit_value: null, benefit_unit: unit || null, label: label ? { th: label } : {} }]); changed(); } }
   useEffect(() => { if (excludeProject) onDirty(true); }, [excludeProject, onDirty]);
   useEffect(() => {
-    if (promotion && !scopeOpen) { setScope(promotion.scope); setScopeError(""); return; }
-    let active = true; setScopeError("");
-    if (!promotion && (tier === "project" && !projectId || tier === "brand" && !brandId || tier === "project_group" && !groupId)) { setScope(undefined); return; }
+    if (promotion && !scopeOpen) { setScope(promotion.scope); setScopeError(""); setScopePending(false); return; }
+    let active = true; setScopeError(""); setScope(undefined);
+    // Excluding a project leaves it eligible to be checked again. Keep the
+    // options mounted so keyboard focus stays on the checkbox during preview.
+    const inclusion = JSON.stringify([tier, projectId, brandId, groupId, programme, allProjects, targets]);
+    if (previousInclusion.current !== inclusion) {
+      previousInclusion.current = inclusion;
+      setIncludedProjects([]);
+    }
+    if (!promotion && (tier === "project" && !projectId || tier === "brand" && !brandId || tier === "project_group" && !groupId) ||
+      tier === "campaign" && !allProjects && targets.length === 0) { setScopePending(false); return; }
     const body = promotion ? { promotion_id: promotion.id, expected_revision: promotion.draft_revision, targets, excluded_project_ids: excluded,
       ...(tier === "corporate" ? { programme_key: programme || null } : {}), ...(["campaign", "corporate"].includes(tier) ? { all_active_projects: allProjects } : {}) } : {
       promotion_tier: tier, project_id: tier === "project" ? projectId : null, owning_brand_id: tier === "brand" ? brandId : null,
       owning_project_group_id: tier === "project_group" ? groupId : null, programme_key: tier === "corporate" ? programme || null : null,
       all_active_projects: ["campaign", "corporate"].includes(tier) && allProjects, targets, excluded_project_ids: excluded,
     };
-    setScope(undefined);
-    request<NonNullable<CommercialPromotion["scope"]>>("v1/admin/promotions/resolve", "POST", body).then(result => { if (active) setScope(result); }).catch(e => { if (active) setScopeError(e.message); });
+    setScopePending(true);
+    const resolve = (input: typeof body) => request<NonNullable<CommercialPromotion["scope"]>>("v1/admin/promotions/resolve", "POST", input);
+    const effective = resolve(body);
+    // With exclusions, resolve the selectable projects independently under the
+    // caller's permissions. Only the effective response drives the preview.
+    const candidates = excluded.length ? resolve({ ...body, excluded_project_ids: [] }) : effective;
+    Promise.allSettled([effective, candidates]).then(([result, inclusion]) => {
+      if (!active) return;
+      setScopePending(false);
+      if (result.status === "fulfilled") setScope(result.value);
+      else setScopeError(result.reason.message);
+      if (inclusion.status === "fulfilled") {
+        setIncludedProjects(inclusion.value.items);
+        if (inclusionChanged && inclusion.value.applicability_complete !== false) {
+          const available = new Set(inclusion.value.items.map(p => p.id));
+          const kept = excluded.filter(id => available.has(id));
+          if (kept.length !== excluded.length) setExcluded(kept);
+        }
+      } else if (result.status === "fulfilled") setIncludedProjects(result.value.items);
+    });
     return () => { active = false; };
-  }, [promotion, scopeOpen, tier, projectId, brandId, groupId, programme, allProjects, targets, excluded]);
+  }, [promotion, scopeOpen, tier, projectId, brandId, groupId, programme, allProjects, targets, excluded, inclusionChanged]);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = Array.from(event.currentTarget.elements).filter((field): field is HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement => field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement);
@@ -85,7 +117,7 @@ export function PromotionEditor({ promotion, projects, brands, references, defau
       return next;
     };
     const payload = {
-      ...(promotion ? { expected_revision: promotion.draft_revision } : { promotion_tier: tier, project_id: tier === "project" ? projectId : null, owning_brand_id: tier === "brand" ? brandId : null, owning_project_group_id: tier === "project_group" ? groupId : null, code: value.code, synthetic,
+      ...(promotion ? { expected_revision: promotion.draft_revision } : { promotion_tier: tier, project_id: tier === "project" ? projectId : null, owning_brand_id: tier === "brand" ? brandId : null, owning_project_group_id: tier === "project_group" ? groupId : null, ...(customCode ? { code: value.code } : {}), synthetic,
         ...(suggestion ? { suggestion: { kind: suggestion.kind, ref: suggestion.ref, phase: suggestion.phase, candidate_id: suggestion.candidate_id, source: suggestion.source } } : {}) }),
       ...Object.fromEntries(Object.keys(textFields).map(key => [key, { ...(promotion?.[key as keyof typeof textFields] ?? {}), th: value[key as keyof typeof textFields], en: english[key] }])),
       ...(["corporate", "campaign"].includes(tier) ? { all_active_projects: allProjects } : {}), ...(tier === "corporate" ? { programme_key: programme || null } : {}),
@@ -102,16 +134,14 @@ export function PromotionEditor({ promotion, projects, brands, references, defau
     catch (e) { setError(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ ข้อมูลที่กรอกยังอยู่"); } finally { setBusy(false); }
   }
   const allowedTargets = promotion?.scope_target_types ?? (promotion ? ["project", "brand", "project_group", "commercial_type"] : tier === "project" ? ["commercial_type"] : ["brand", "project_group"].includes(tier) ? [] : ["project", "brand", "project_group", "commercial_type"]);
-  const visibleReferences = (source: keyof PromotionReferences) => (references[source] ?? []).filter(ref => {
-    if (source === "commercial_types" && tier === "project" && allowedTargets.length === 1 && ref.project_id && ![projectId, projects.find(p => p.id === projectId)?.public_project_id].includes(ref.project_id)) return false;
-    return !scopeQuery || `${ref.label.th ?? ""} ${ref.label.en ?? ""}`.toLocaleLowerCase("th").includes(scopeQuery.toLocaleLowerCase("th"));
-  });
+  const exampleMonth = localBangkok(new Date().toISOString()).slice(2, 7).replace("-", "");
+  const verifyingExclusions = inclusionChanged && excluded.length > 0 && scopePending;
   const banner = promotion?.banners?.[0];
   const invalidField = (id: string) => invalid.some(field => field.id === id) || undefined;
   return <div className="promo-editor-layout">
     <form className="content-form registry-panel promo-section-card promo-unified-form" noValidate onSubmit={submit}>
       <h3>{promotion ? `แก้ไขร่างโปรโมชัน · รุ่น ${promotion.draft_revision}` : "สร้างร่างโปรโมชัน"}</h3>
-      {promotion && <p className="content-muted">{promotion.synthetic === false ? "โปรโมชันจริง · ตรวจ DATA และ LEGAL ของรุ่นนี้ก่อนเผยแพร่" : "ข้อมูลสังเคราะห์สำหรับทดสอบ"}</p>}
+      {promotion && <p className="content-muted">{promotion.synthetic === false ? promotionReviewHint : "ข้อมูลตัวอย่างสำหรับทดสอบ"}</p>}
       <p className="content-muted">บันทึกร่างที่ยังกรอกไม่ครบไว้ก่อนได้ เมื่อพร้อมเผยแพร่จึงส่งตรวจข้อมูลและข้อกฎหมายของรุ่นปัจจุบัน</p>
       {suggestion && <p className="notice">{text.promotion_suggestion_source} · {text.promotion_confirm_numbers}</p>}
       <ErrorSummary message={error} fields={invalid} />
@@ -122,21 +152,30 @@ export function PromotionEditor({ promotion, projects, brands, references, defau
           {tier === "project" && <Field id="promotion-project" label="โครงการ"><select id="promotion-project" className="registry-input" value={projectId} required disabled={locked} onChange={e => { setProjectId(e.target.value); setTargets([]); setExcluded([]); scopeChanged(); }}><option value="">เลือกโครงการ</option>{projects.map(project => <option key={project.id} value={project.id}>{project.public_name?.th || project.public_name?.en || project.source_name || text.project}</option>)}</select></Field>}
           {tier === "brand" && <Field id="promotion-brand" label={text.brand}><select id="promotion-brand" className="registry-input" value={brandId} required disabled={locked} onChange={e => { setBrandId(e.target.value); setTargets([]); setExcluded([]); scopeChanged(); }}><option value="">เลือกแบรนด์</option>{brands.map(brand => <option key={brand.id} value={brand.id}>{workspaceName(brand.label)}</option>)}</select></Field>}
           {tier === "project_group" && <Field id="promotion-project-group" label="กลุ่มโครงการ"><select id="promotion-project-group" className="registry-input" value={groupId} required disabled={locked} onChange={e => { setGroupId(e.target.value); setTargets([]); setExcluded([]); scopeChanged(); }}><option value="">เลือกกลุ่มโครงการ</option>{references.project_groups?.map(group => <option key={group.id} value={group.id}>{workspaceName(group.label)}</option>)}</select></Field>}
-          {tier === "corporate" && <Field id="promotion-programme" label="โปรแกรมขององค์กร"><select id="promotion-programme" className="registry-input" value={programme} onChange={e => { setProgramme(e.target.value); if (e.target.value) { setTargets([]); setAllProjects(false); } scopeChanged(); }}><option value="">ทุกโครงการที่เปิดใช้งาน หรือเลือกขอบเขตเอง</option>{references.programmes?.map(programme => <option key={programme.id ?? programme.key} value={programme.id ?? programme.key}>{workspaceName(programme.label)}</option>)}</select></Field>}
-          <Field id="promotion-code" label="รหัสโปรโมชัน" hint="ภาษาอังกฤษตัวพิมพ์ใหญ่ ตัวเลข หรือขีด - _ (กำหนดครั้งเดียว)"><input id="promotion-code" className="registry-input" value={value.code} required disabled={Boolean(promotion)} maxLength={80} pattern="[A-Z0-9][A-Z0-9_-]{0,79}" aria-invalid={invalidField("promotion-code")} onChange={e => update("code", e.target.value)} /></Field>
+          {tier === "corporate" && <Field id="promotion-programme" label="โปรแกรมขององค์กร"><select id="promotion-programme" className="registry-input" value={programme} onChange={e => { setProgramme(e.target.value); if (e.target.value) { setTargets([]); setAllProjects(false); } inclusionEdited(); }}><option value="">ทุกโครงการที่เปิดใช้งาน หรือเลือกขอบเขตเอง</option>{references.programmes?.map(programme => <option key={programme.id ?? programme.key} value={programme.id ?? programme.key}>{workspaceName(programme.label)}</option>)}</select></Field>}
+          <div className="promo-code-choice">
+            {!promotion && <>{!customCode && <p>สร้างรหัสอัตโนมัติเมื่อบันทึก (เช่น PRM-{promotionCodePrefixes[tier]}-{exampleMonth}-001)</p>}
+              <label className="registry-check"><input type="checkbox" checked={customCode} onChange={e => { setCustomCode(e.target.checked); changed(); }} />กำหนดรหัสโปรโมชันเอง</label></>}
+            {(promotion || customCode) && <Field id="promotion-code" label="รหัสโปรโมชัน" hint={promotion ? undefined : "ใช้ตัวอักษรภาษาอังกฤษพิมพ์ใหญ่ ตัวเลข ขีดกลาง หรือขีดล่าง หากเว้นว่าง ระบบจะสร้างรหัสให้เมื่อบันทึก"}>
+              <input id="promotion-code" className="registry-input" value={value.code} disabled={Boolean(promotion)} maxLength={80} pattern={"[A-Z0-9][A-Z0-9_\\-]{0,79}"} aria-invalid={invalidField("promotion-code")} onChange={e => update("code", e.target.value)} />
+            </Field>}
+          </div>
           {tier === "campaign" && <><Field id="promotion-campaign-name" label="ชื่อแคมเปญ (ภาษาไทย)"><textarea id="promotion-campaign-name" className="registry-input promo-autogrow" rows={2} maxLength={300} value={value.campaignName} onChange={e => update("campaignName", e.target.value.replace(/[\r\n]+/g, " "))} /></Field><Field id="promotion-campaign-slug" label="ชื่อแคมเปญในลิงก์" hint="ภาษาอังกฤษตัวเล็ก ตัวเลข และขีดกลาง"><input id="promotion-campaign-slug" className="registry-input" maxLength={120} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" value={value.campaignSlug} onChange={e => update("campaignSlug", e.target.value)} /></Field><Field id="promotion-ads-code" label="รหัสแคมเปญโฆษณาอ้างอิง" hint="ข้อมูลอ้างอิง ไม่เชื่อมการอนุมัติงบโฆษณา"><input id="promotion-ads-code" className="registry-input" maxLength={200} value={value.adsCode} onChange={e => update("adsCode", e.target.value)} /></Field></>}
           {tier === "project" && <Field id="promotion-unit-note" label="เงื่อนไขแปลงหรือยูนิตที่ร่วมรายการ"><textarea id="promotion-unit-note" className="registry-input promo-autogrow" rows={2} maxLength={2000} value={value.unitNote} onChange={e => update("unitNote", e.target.value)} /></Field>}
         </div></section>
         <section className="promo-form-group promo-scope-editor"><div className="promo-section-head"><h4>กลุ่มเป้าหมายและขอบเขตโครงการ</h4>{!scopeOpen && <button type="button" className="button secondary" onClick={() => setScopeOpen(true)}>แก้ไขขอบเขตและช่วงเวลา</button>}</div>
-          <div className="promo-resolved-box"><h4>{text.promotion_resolved_projects} ({scope?.count ?? promotion?.scope?.count ?? 0})</h4>{scopeError && <p role="alert">{scopeError}</p>}<ul className="promo-resolved-pills">{scope?.items.map(project => <li key={project.id}>{workspaceName(project.label)}</li>)}</ul></div>
           <p>{text.promotion_owner}: {promotionTiers[tier]}</p>
           {(promotion?.applicability_complete === false || scope?.applicability_complete === false) && <p className="notice">{contentScopeText.scope_references_partial}</p>}
           {scopeDirty && <p className="notice">{text.promotion_scope_pending}</p>}
-          {scopeOpen && <><div className="content-grid"><Field id="promotion-audience" label="กลุ่มเป้าหมาย"><select id="promotion-audience" className="registry-input" value={audience} onChange={e => { setAudience(e.target.value); scopeChanged(); }}><option value="general">ลูกค้าทั่วไป</option><option value="investor">ผู้ลงทุน</option><option value="livnex">LivNex</option></select></Field><Field id="promotion-scope-search" label="ค้นหารายชื่อโครงการ / แบรนด์ / แบบห้อง"><input id="promotion-scope-search" className="registry-input" type="search" value={scopeQuery} onChange={e => setScopeQuery(e.target.value)} /></Field></div>
-            {globalTier && !programmeScope && <label className="registry-check"><input type="checkbox" checked={allProjects} onChange={e => { setAllProjects(e.target.checked); if (e.target.checked) setTargets([]); scopeChanged(); }} />ทุกโครงการที่เปิดใช้งาน</label>}
-            <fieldset className="content-checks promo-checks-scroll"><legend>{text.promotion_excluded_projects}</legend>{visibleReferences("projects").map(project => <label key={project.id}><input type="checkbox" checked={excluded.includes(project.id)} onChange={e => { setExcluded(previous => e.target.checked ? [...previous, project.id] : previous.filter(id => id !== project.id)); scopeChanged(); }} />{workspaceName(project.label)}</label>)}</fieldset>
-            {(!(globalTier && allProjects) && !programmeScope) && ([['project', 'projects', 'โครงการเพิ่มเติม'], ['brand', 'brands', 'แบรนด์'], ['project_group', 'project_groups', 'กลุ่มโครงการ'], ['commercial_type', 'commercial_types', 'แบบที่อยู่อาศัย']] as const).filter(([type]) => allowedTargets.includes(type)).map(([type, source, label]) => <fieldset key={type} className="content-checks promo-checks-scroll"><legend>{label}</legend>{visibleReferences(source).length ? visibleReferences(source).map(ref => <label key={ref.id}><input type="checkbox" checked={targets.some(target => target.type === type && target.id === ref.id)} onChange={e => { setTargets(previous => e.target.checked ? [...previous, { type, id: ref.id }] : previous.filter(target => target.type !== type || target.id !== ref.id)); scopeChanged(); }} />{workspaceName(ref.label)}</label>) : <p className="content-muted">ไม่มีรายการที่มีสิทธิ์ดู</p>}</fieldset>)}
-            {promotion && <div className="content-actions"><button type="button" className="button secondary" onClick={() => { setAudience(promotion.audience ?? "general"); setTargets(promotion.targets ?? []); setExcluded(promotion.excluded_project_ids ?? []); setDates({ booking_from: promotion.booking_from ?? "", booking_to: promotion.booking_to ?? "", transfer_from: promotion.transfer_from ?? "", transfer_to: promotion.transfer_to ?? "" }); setProgramme(promotion.programme_key ?? ""); setAllProjects(promotion.all_active_projects ?? false); setScopeOpen(false); setScopeDirty(false); onDirty(copyDirty); }}>ยกเลิก</button><button type="submit" className="button primary">บันทึกขอบเขตและช่วงเวลา</button></div>}
+          {scopeOpen && <>
+            <Field id="promotion-audience" label="กลุ่มเป้าหมาย"><select id="promotion-audience" className="registry-input" value={audience} onChange={e => { setAudience(e.target.value); scopeChanged(); }}>
+              {Object.entries(promotionAudiences).filter(([key]) => key !== "investor" || promotion?.audience === "investor").map(([key, label]) => <option value={key} key={key}>{label}</option>)}
+            </select></Field>
+            {globalTier && !programmeScope && <label className="registry-check"><input type="checkbox" checked={allProjects} onChange={e => { setAllProjects(e.target.checked); if (e.target.checked) setTargets([]); inclusionEdited(); }} />ทุกโครงการที่เปิดใช้งาน</label>}
+            {!allProjects && !programmeScope && <PromotionTargetPicker references={references} targets={targets} allowed={allowedTargets} ownerProject={tier === "project" ? projectId : ""}
+              onChange={next => { setTargets(next); inclusionEdited(); }} />}
+            <PromotionExclusions choices={includedProjects} excluded={excluded} references={references} onChange={ids => { setExcluded(ids); scopeChanged(); }} />
+            {promotion && <div className="content-actions"><button type="button" className="button secondary" onClick={() => { setAudience(promotion.audience ?? "general"); setTargets(promotion.targets ?? []); setExcluded(promotion.excluded_project_ids ?? []); setDates({ booking_from: promotion.booking_from ?? "", booking_to: promotion.booking_to ?? "", transfer_from: promotion.transfer_from ?? "", transfer_to: promotion.transfer_to ?? "" }); setProgramme(promotion.programme_key ?? ""); setAllProjects(promotion.all_active_projects ?? false); setInclusionChanged(false); setScopeOpen(false); setScopeDirty(false); onDirty(copyDirty); }}>ยกเลิก</button><button disabled={verifyingExclusions} type="submit" className="button primary">บันทึกขอบเขตและช่วงเวลา</button></div>}
           </>}
         </section>
         <section className="promo-form-group"><h4 className="promo-form-group-title">2. สิทธิประโยชน์และระยะเวลาแคมเปญ</h4>
@@ -158,9 +197,10 @@ export function PromotionEditor({ promotion, projects, brands, references, defau
         <section className="promo-form-group"><h4 className="promo-form-group-title">3. ข้อความสื่อสารโปรโมชัน (ภาษาไทย)</h4><div className="content-grid">{Object.entries(textFields).map(([key, label]) => <Field key={key} id={`promotion-${key}`} label={`${label} (ภาษาไทย)`}>{key === "title" ? <textarea id={`promotion-${key}`} className="registry-input promo-autogrow" rows={2} maxLength={20000} value={value[key]} required aria-invalid={invalidField(`promotion-${key}`)} onChange={e => update(key, e.target.value.replace(/[\r\n]+/g, " "))} /> : <textarea id={`promotion-${key}`} className="registry-input promo-autogrow" rows={3} value={value[key as keyof typeof textFields]} maxLength={20000} onChange={e => update(key as keyof typeof textFields, e.target.value)} />}</Field>)}</div></section>
         <details className="promo-subdrawer" open={englishOpen} onToggle={event => setEnglishOpen(event.currentTarget.open)}><summary>4. คำแปลภาษาอังกฤษ (ไม่บังคับตอนร่าง)</summary><div className="content-grid">{Object.entries(textFields).map(([key, label]) => <Field key={key} id={`promotion-${key}-en`} label={`${label} (ภาษาอังกฤษ)`}><textarea id={`promotion-${key}-en`} className="registry-input promo-autogrow" rows={key === "title" ? 2 : 3} lang="en" maxLength={20000} value={english[key]} onChange={e => { setEnglish(previous => ({ ...previous, [key]: key === "title" ? e.target.value.replace(/[\r\n]+/g, " ") : e.target.value })); changed(); }} /></Field>)}</div></details>
         {!promotion && <label className="registry-check"><input type="checkbox" checked={synthetic} onChange={e => { setSynthetic(e.target.checked); changed(); }} />ใช้ข้อมูลสังเคราะห์สำหรับทดสอบระบบเท่านั้น (ไม่ต้องเลือกสำหรับโปรโมชันจริง)</label>}
-        <div className="content-actions"><button type="submit" className="registry-button primary" aria-busy={busy}>{busy ? "กำลังบันทึก…" : "บันทึกร่างโปรโมชัน"}</button></div>
+        <PromotionScopeSummary projects={scope?.items ?? []} count={scope?.count} excludedCount={excluded.length} pending={scopePending} error={scopeError} />
+        <div className="content-actions"><button type="submit" disabled={verifyingExclusions} className="registry-button primary" aria-busy={busy}>{busy ? "กำลังบันทึก…" : "บันทึกร่างโปรโมชัน"}</button></div>
       </fieldset>
     </form>
-    <aside className="promo-preview" aria-label="ตัวอย่างการ์ดบนเว็บไซต์"><h3>ตัวอย่างการ์ดบนเว็บไซต์</h3><p className="content-muted">ตัวอย่างจากร่างที่กำลังแก้ไข</p><article className="promo-preview-card"><span className="promo-badge">{promotionTiers[tier]}</span>{banner ? <img src={`/api/hub/v1/admin/assets/${encodeURIComponent(banner.asset_id)}/file`} alt={workspaceName(banner.caption) || "แบนเนอร์โปรโมชัน"} width={400} height={225} loading="lazy" decoding="async" /> : <div className="promo-preview-banner">ยังไม่ได้เลือกแบนเนอร์</div>}{value.highlight && <strong className="promo-highlight">{value.highlight}</strong>}<h4>{value.title || "ชื่อโปรโมชัน"}</h4><p>{value.summary}</p><ul>{items.map((item, index) => <li key={index}>{benefitText(item)}</li>)}</ul>{value.unitNote && <p>{value.unitNote}</p>}{value.starts_at && value.ends_at && <p>ช่วงแคมเปญ: {dateTime(bangkokISO(value.starts_at))} – {dateTime(bangkokISO(value.ends_at))}</p>}{dates.booking_from && <p>จอง: {dateTime(`${dates.booking_from}T00:00:00+07:00`)} – {dates.booking_to && dateTime(`${dates.booking_to}T00:00:00+07:00`)}</p>}{dates.transfer_from && <p>โอน: {dateTime(`${dates.transfer_from}T00:00:00+07:00`)} – {dates.transfer_to && dateTime(`${dates.transfer_to}T00:00:00+07:00`)}</p>}<small>* {value.disclaimer || "เงื่อนไขเป็นไปตามที่บริษัทกำหนด"}</small></article>{!promotion && <p className="field-help">บันทึกร่างก่อนเพื่ออัปโหลดหรือเลือกแบนเนอร์</p>}{promotion && (promotion.public_project_id || scope?.items[0]?.public_id) && <a className="button secondary" href={`/media?project=${encodeURIComponent(promotion.public_project_id || scope!.items[0].public_id)}&tab=upload&target_type=promotion&target_key=${promotion.id}&category=promotion_ad&usage=banner`}>จัดการภาพแบนเนอร์</a>}</aside>
+    <aside className="promo-preview" aria-label="ตัวอย่างการ์ดบนเว็บไซต์"><h3>ตัวอย่างการ์ดบนเว็บไซต์</h3><p className="content-muted">ตัวอย่างจากร่างที่กำลังแก้ไข</p><article className="promo-preview-card"><span className="promo-badge">{promotionTiers[tier]}</span>{scope && <span className="promo-badge">ใช้กับ {scope.count} โครงการ</span>}{banner ? <img src={`/api/hub/v1/admin/assets/${encodeURIComponent(banner.asset_id)}/file`} alt={workspaceName(banner.caption) || "แบนเนอร์โปรโมชัน"} width={400} height={225} loading="lazy" decoding="async" /> : <div className="promo-preview-banner">ยังไม่ได้เลือกแบนเนอร์</div>}{value.highlight && <strong className="promo-highlight">{value.highlight}</strong>}<h4>{value.title || "ชื่อโปรโมชัน"}</h4><p>{value.summary}</p><ul>{items.map((item, index) => <li key={index}>{benefitText(item)}</li>)}</ul>{value.unitNote && <p>{value.unitNote}</p>}{value.starts_at && value.ends_at && <p>ช่วงแคมเปญ: {dateTime(bangkokISO(value.starts_at))} – {dateTime(bangkokISO(value.ends_at))}</p>}{dates.booking_from && <p>จอง: {dateTime(`${dates.booking_from}T00:00:00+07:00`)} – {dates.booking_to && dateTime(`${dates.booking_to}T00:00:00+07:00`)}</p>}{dates.transfer_from && <p>โอน: {dateTime(`${dates.transfer_from}T00:00:00+07:00`)} – {dates.transfer_to && dateTime(`${dates.transfer_to}T00:00:00+07:00`)}</p>}<small>* {value.disclaimer || "เงื่อนไขเป็นไปตามที่บริษัทกำหนด"}</small></article>{!promotion && <p className="field-help">บันทึกร่างก่อนเพื่ออัปโหลดหรือเลือกแบนเนอร์</p>}{promotion && (promotion.public_project_id || scope?.items[0]?.public_id) && <a className="button secondary" href={`/media?project=${encodeURIComponent(promotion.public_project_id || scope!.items[0].public_id)}&tab=upload&target_type=promotion&target_key=${promotion.id}&category=promotion_ad&usage=banner`}>จัดการภาพแบนเนอร์</a>}</aside>
   </div>;
 }

@@ -186,29 +186,6 @@ export function ScopeKmWorkspace({ scopeType, scopeId, onEditingChange, onWorkfl
 
   if (!canView) return <p role="alert" className="notice error">บัญชีนี้ไม่มีสิทธิ์ดูเนื้อหา KM ในส่วนนี้</p>;
   const copy = scopeCopy[scopeType];
-  const stepMeta: Record<SubTab, { title: string; subtitle: string; count: string }> = {
-    narrative: {
-      title: copy.narrativeLabel,
-      subtitle: scopeType === "project_group" ? "เขียนครั้งเดียว ส่งต่อทุกเฟสในกลุ่ม" : "เนื้อหาแนะนำและบริการหลักสำหรับเว็บและ AI",
-      count: `${data?.sections.length ?? 0} หมวด`,
-    },
-    ...(scopeType === "corporate" ? {
-      contacts: {
-        title: "ช่องทางติดต่อองค์กร",
-        subtitle: "เบอร์โทรกลาง LINE อีเมล และลิงก์ติดต่อหลัก",
-        count: `${data?.contacts.length ?? 0} ช่องทาง`,
-      },
-    } : {}),
-    english: {
-      title: "ตรวจคำแปลภาษาอังกฤษ",
-      subtitle: "ยืนยันคำแปลก่อนส่งอนุมัติเนื้อหา",
-      count: `${data?.translations.length ?? 0} รายการ`,
-    },
-  } as Record<SubTab, { title: string; subtitle: string; count: string }>;
-  const stepIdx = availableTabs.indexOf(tab);
-  const prevSub = stepIdx > 0 ? availableTabs[stepIdx - 1] : null;
-  const nextSub = stepIdx >= 0 && stepIdx < availableTabs.length - 1 ? availableTabs[stepIdx + 1] : null;
-
   return (
     <section className="content-workspace entity-embedded-content" data-scope-km={`${scopeType}:${scopeId}`} aria-label={copy.heading}>
       <p className="field-help">{copy.note}</p>
@@ -224,29 +201,6 @@ export function ScopeKmWorkspace({ scopeType, scopeId, onEditingChange, onWorkfl
         !error && !catalogError && <p role="status">กำลังโหลดเนื้อหา KM…</p>
       ) : (
         <>
-          <div className="km-step-groups" role="group" aria-label="ขั้นตอนการกรอกเนื้อหาในระดับนี้">
-            {availableTabs.map((stepKey, idx) => {
-              const info = stepMeta[stepKey];
-              const isDone = stepKey === "narrative" ? data.sections.length > 0 : stepKey === "contacts" ? data.contacts.length > 0 : data.translations.length === 0 || data.translations.every(t => t.translation_state === "reviewed");
-              return (
-                <button
-                  type="button"
-                  key={stepKey}
-                  className="km-step-group-btn"
-                  aria-pressed={tab === stepKey}
-                  disabled={editing && tab !== stepKey}
-                  onClick={() => { if (!editing) location.navigate({ section: stepKey, field: null, item: null }); }}
-                >
-                  <span className="km-step-group-top">
-                    <span className="km-step-group-num">ขั้นที่ {idx + 1}</span>
-                    <span className={`km-step-group-badge ${isDone ? "is-done" : ""}`}>{info.count}</span>
-                  </span>
-                  <span className="km-step-group-title">{info.title}</span>
-                  <span className="km-step-group-sub">{info.subtitle}</span>
-                </button>
-              );
-            })}
-          </div>
           <nav className="content-tabs" aria-label="หมวดเนื้อหา KM">
             <button type="button" aria-current={tab === "narrative" ? "page" : undefined} disabled={editing && tab !== "narrative"} onClick={() => { if (!editing) location.navigate({ section: "narrative", field: null, item: null }); }}>
               {copy.narrativeLabel}
@@ -266,6 +220,7 @@ export function ScopeKmWorkspace({ scopeType, scopeId, onEditingChange, onWorkfl
                 key={identity}
                 apiBase={base}
                 heading={copy.narrativeLabel}
+                scope={scopeType === "project_group" ? "project_group" : undefined}
                 corporate={scopeType === "corporate"}
                 sections={data.sections}
                 points={[]}
@@ -295,27 +250,6 @@ export function ScopeKmWorkspace({ scopeType, scopeId, onEditingChange, onWorkfl
                 onEditingChange={setEditing}
               />
             )}
-          </div>
-          <div className="km-substep-bar">
-            <p className="km-substep-bar-note">
-              กำลังอยู่ขั้นที่ {stepIdx + 1} จาก {availableTabs.length}: <strong>{stepMeta[tab].title}</strong>
-            </p>
-            <div className="km-substep-actions">
-              {prevSub && (
-                <button type="button" className="button secondary" disabled={editing} onClick={() => { if (!editing) location.navigate({ section: prevSub, field: null, item: null }); }}>
-                  ← {stepMeta[prevSub].title}
-                </button>
-              )}
-              {nextSub ? (
-                <button type="button" className="button secondary" disabled={editing} onClick={() => { if (!editing) location.navigate({ section: nextSub, field: null, item: null }); }}>
-                  ถัดไปในหมวดข้อมูล: {stepMeta[nextSub].title} →
-                </button>
-              ) : (
-                <Link prefetch={false} className="button secondary" href={workspaceHref({ level: scopeType, id: scopeId, tab: "faq" })}>
-                  ไปจัดการคลังคำถาม FAQ ระดับนี้ →
-                </Link>
-              )}
-            </div>
           </div>
         </>
       )}
@@ -361,8 +295,9 @@ type ProgressMemberRow = {
 
 type ProgressMemberPage = { rows: ProgressMemberRow[]; total: number; page?: number; pages?: number };
 
-function phaseSortRank(row: { name?: string | null; name_th?: string | null; rem_project_id: string }): [number, string] {
-  const label = `${row.name ?? ""} ${row.name_th ?? ""}`.trim();
+type PhaseMember = { name?: string | { th?: string; en?: string } | null; name_th?: string | null; rem_project_id: string };
+function phaseSortRank(row: PhaseMember): [number, string] {
+  const label = `${workspaceName(row.name)} ${row.name_th ?? ""}`.trim();
   const phaseMatch = label.match(/(?:เฟส|phase)\s*(\d+)/i);
   if (phaseMatch) {
     const num = Number(phaseMatch[1]);
@@ -374,7 +309,7 @@ function phaseSortRank(row: { name?: string | null; name_th?: string | null; rem
   return [1, row.rem_project_id];
 }
 
-function comparePhaseMembers(a: ProgressMemberRow, b: ProgressMemberRow): number {
+export function comparePhaseMembers(a: PhaseMember, b: PhaseMember): number {
   const [rankA, idA] = phaseSortRank(a);
   const [rankB, idB] = phaseSortRank(b);
   if (rankA !== rankB) return rankA - rankB;

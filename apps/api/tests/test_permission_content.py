@@ -415,7 +415,9 @@ def test_content_uploader_loses_unbound_upload_after_edit_revoked(permission_acc
             metadata = json.dumps(dict(original_filename='synthetic-unbound.png', mime_type='image/png',
                 storage_path=checksum+'.png', checksum=checksum, file_size=100, asset_type='image', width=10, height=10))
             asset = json.loads(await call(db, ids['editor'], 'select hub.register_uploaded_asset($1::jsonb)', metadata))['asset']['id']
-            for tab in ('projects', 'brands', 'knowledge'):
+            assert await call(db, ids['editor'], 'select hub.can_read_asset($1::uuid)', asset)
+            # Event attachments also grant upload access through promotion, registry or finance editing.
+            for tab in ('projects', 'brands', 'knowledge', 'promotions', 'registry', 'finance'):
                 await set_bit(ids['editor'], tab, can_edit=False)
             assert not await call(db, ids['editor'], 'select hub.can_read_asset($1::uuid)', asset)
             with pytest.raises(asyncpg.NoDataFoundError):

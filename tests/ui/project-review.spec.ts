@@ -44,7 +44,8 @@ test('publish preview lists changed fields, role attribution and ready text; ope
   await mockWorkflowReads(page);
   await page.goto('/?project=review-test');
   await refreshSyntheticAuthority(page);
-  await expect(page.locator('.detail-heading .status-badge')).toHaveText('มีการแก้ไขที่ยังไม่เผยแพร่');
+  const publicationStatus = page.getByRole('status', { name: 'สถานะการเผยแพร่โครงการ', exact: true });
+  await expect(publicationStatus).toHaveText('มีการแก้ไขที่ยังไม่เผยแพร่');
   await openWorkspaceTab(page, 'history');
   await expect(page.locator('.readiness-compact-number')).toHaveText('พร้อมเผยแพร่ · ไม่มีรายการค้าง');
   await expect(page.locator('.project-save-bar')).toHaveCount(0);
@@ -59,7 +60,7 @@ test('publish preview lists changed fields, role attribution and ready text; ope
   expect(writes).toEqual([]);
   project.published_version_id = null; project.publication_available = false;
   await page.goto('/?project=review-test');
-  await expect(page.locator('.detail-heading .status-badge')).toHaveText('ถอนการเผยแพร่แล้ว');
+  await expect(publicationStatus).toHaveText('ถอนการเผยแพร่แล้ว');
 });
 
 test('six tabs and one-row mobile save bar fit; optional fields stay on the optional tab', async ({ page }) => {

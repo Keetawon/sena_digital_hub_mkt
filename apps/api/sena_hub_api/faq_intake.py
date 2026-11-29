@@ -25,7 +25,7 @@ RULES = {
     'Question key already exists': 'รหัสคำถามนี้มีอยู่แล้ว เลือกรหัสใหม่หรือใช้คำถามเดิม',
     'This cluster can only be rejected or held until its hold is resolved': 'กลุ่มนี้มีเงื่อนไขที่ต้องแก้ก่อน (เงื่อนไขโครงการบริการรอคำตอบ Q70 หรือมีข้อความไม่ปลอดภัย) ใช้ได้เพียงพักไว้หรือไม่ใช้',
     'Choose a Manager-approved question': 'เลือกคำถามมาตรฐานที่ Manager อนุมัติแล้ว',
-    'Select explicit applicable REM phases': 'เลือกเฟส REM ที่คำตอบนี้ใช้ได้อย่างน้อยหนึ่งเฟส',
+    'Select explicit applicable REM phases': 'เลือกโครงการหรือเฟสที่ใช้คำตอบนี้อย่างน้อยหนึ่งรายการ',
     'Commercial or numeric source text must be edited before saving': 'ข้อความเดิมมีราคา ตัวเลข หรือเงื่อนไขการขาย ต้องแก้ไขก่อนบันทึก ห้ามใช้ข้อความเดิมโดยไม่แก้',
     'A closed project cannot receive selling content': 'โครงการที่ปิดแล้วรับเนื้อหาการขายไม่ได้ นำเฟสที่ปิดแล้วออกหรือเขียนคำตอบที่ไม่ใช่การขาย',
     'An answer for this question and scope already exists; add a version to it': 'มีคำตอบสำหรับคำถามและขอบเขตนี้แล้ว เลือกเพิ่มเป็นฉบับใหม่ของคำตอบเดิม',

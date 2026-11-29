@@ -132,10 +132,12 @@ export async function preparePublication(page: Page, selections: PublicationSele
 }
 export async function clickPublication(review: Locator) {
   const publish = review.getByRole('button', { name: workflowText.publish, exact: true });
-  // Settle the viewport before dispatching beside the sandboxed preview frame.
-  // The ordinary click still checks visibility, stability and enabled state.
-  await publish.scrollIntoViewIfNeeded();
-  await expect(publish).toBeInViewport({ ratio: 1 });
+  // The preview can move the control during layout on narrow screens.
+  // Center it without smooth scrolling and retry only the viewport check and scroll.
+  await expect(async () => {
+    await publish.evaluate(button => button.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'nearest' }));
+    await expect(publish).toBeInViewport({ ratio: 1, timeout: 500 });
+  }).toPass({ timeout: 5000 });
   await publish.click();
 }
 export async function confirmPublication(page: Page, review: Locator) {

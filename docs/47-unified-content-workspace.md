@@ -1015,7 +1015,7 @@ slice adds no API read, aggregation, source field, permission or write action.
 
 | Key | Thai label |
 | --- | --- |
-| group_review_phase_id | รหัสเฟส REM: |
+| group_review_phase_id | รหัสโครงการ: |
 | group_review_hub_project | โครงการใน Hub: |
 | group_review_hub_unmapped | ยังไม่มีโครงการใน Hub |
 | group_review_rem_group | รหัสกลุ่ม REM: |
@@ -1254,3 +1254,19 @@ remains OPEN after UAT. Profile the remaining per-context projection work and
 evaluate a set-based implementation while preserving complete tasks, totals,
 links, ordering and permissions. No new UI label or intended behavior change.
 The temporary verification cadence is recorded in docs/11.
+
+### หมวดเนื้อหาและขอบเขตข้อมูล วันที่ 28 พฤศจิกายน 2569
+
+หน้าภาพรวมขององค์กร ธุรกิจ โปรแกรม แบรนด์ และกลุ่มโครงการแสดงงานของระดับนั้น
+โปรแกรม แบรนด์ และกลุ่มโครงการแสดงรายชื่อโครงการสมาชิกเพื่อเปิดดูแต่ละโครงการได้
+ตัวเลือกสลับเฟสอยู่ในหน้าโครงการที่มีหลายเฟส
+
+หมวดข้อมูลโครงการมีหกหมวด ได้แก่ ตัวตนและพิกัดโครงการ แนวคิด จุดขาย และข้อมูลจำเพาะ
+ส่วนกลาง นวัตกรรม และทำเลใกล้เคียง ช่องทางติดต่อ กฎหมาย และการขาย/ลงทุน
+SEO และหลักฐานเว็บเดิม และตรวจทานคำแปลภาษาอังกฤษ ลิงก์เดิมยังเปิดไปที่หัวข้อย่อยเดิม
+แบรนด์มีพื้นที่สำหรับคำขวัญ แนวคิด กลุ่มลูกค้า และมาตรฐานประจำแบรนด์
+กลุ่มโครงการมีพื้นที่สำหรับเขียนภาพรวมและทำเลที่หลายเฟสใช้ร่วมกัน
+
+เมื่อสร้างโปรโมชัน ระบบออกรหัสตามระดับโปรโมชันและเดือนที่บันทึกตามเวลาไทย
+ทีมการตลาดกำหนดรหัสเองได้ เลือกขอบเขตจากแบรนด์ กลุ่มโครงการ โครงการ และแบบขาย
+จากนั้นตรวจรายชื่อโครงการที่ร่วมรายการหลังหักโครงการที่ยกเว้นก่อนบันทึกร่าง

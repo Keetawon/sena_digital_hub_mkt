@@ -1,5 +1,5 @@
 export const projectGroupReviewText = {
-  phase_id: "รหัสเฟส REM:",
+  phase_id: "รหัสโครงการ:",
   hub_project: "โครงการใน Hub:",
   hub_unmapped: "ยังไม่มีโครงการใน Hub",
   rem_group: "รหัสกลุ่ม REM:",

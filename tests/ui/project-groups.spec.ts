@@ -85,20 +85,12 @@ async function fixture(page: Page, role = 'publisher') {
   return { rows, writes };
 }
 
-test('brand expansion preserves exact IDs, shared groups, conflicts and scope through navigation', async ({ page }) => {
+test('brand cards keep the project count and direct project lists preserve exact group identifiers', async ({ page }) => {
   const { writes } = await fixture(page);
-  await page.goto('/?view=brands&bq=แบรนด์');
-  await page.getByRole('button', { name: 'แสดงกลุ่มโครงการ', exact: true }).click();
-  const groups = page.getByRole('region', { name: 'กลุ่มโครงการของแบรนด์' });
-  await expect(groups).toContainText('กลุ่มนี้มีสมาชิกต่างแบรนด์');
-  await expect(groups.getByRole('link', { name: 'เปิดกลุ่ม', exact: false })).toHaveCount(4);
-  await expect(groups).toContainText('กลุ่มที่ต้องตรวจสอบ');
-  await expect(groups).toContainText('ยังไม่มีกลุ่มยืนยัน');
-  await expect(groups).toContainText('รหัสมีช่องว่าง:');
-  await page.screenshot({ path: 'artifacts/brand-group-expansion.png', fullPage: true });
-  const open = groups.locator('a').filter({ hasText: 'เปิดกลุ่ม' });
-  const exactGroup = open.filter({ has: page.locator('span', { hasText: /^ MARKETING-G · กลุ่มจำลอง$/ }) });
-  await exactGroup.click();
+  await page.goto('/website?view=brands&bq=แบรนด์');
+  await expect(page.locator('[data-brand-card="00025"]')).toContainText('17 โครงการ');
+  await expect(page.locator('.brand-group-toggle')).toHaveCount(0);
+  await page.goto('/website?view=projects&group_state=marketing_reference&group=MARKETING-G&rem_brand=00025&playout=table');
   expect(new URL(page.url()).searchParams.get('rem_brand')).toBe('00025');
   expect(new URL(page.url()).searchParams.get('group')).toBe('MARKETING-G');
   await expect(page.locator('.project-dashboard tbody tr')).toHaveCount(10);
@@ -111,16 +103,12 @@ test('brand expansion preserves exact IDs, shared groups, conflicts and scope th
   await expect(page.getByLabel('ชื่อคอมเมอเชียลที่ใช้สื่อสาร (ไทย)')).toBeDisabled();
   await page.getByRole('link', { name: 'กลับรายการก่อนหน้า', exact: true }).click();
   await expect(page.locator('#projects-top-page')).toHaveValue('2');
-  await page.getByRole('link', { name: 'กลับรายการก่อนหน้า', exact: true }).click();
-  await expect(page.getByLabel('ค้นหาชื่อหรือรหัสแบรนด์')).toHaveValue('แบรนด์');
-  await expect(page.getByRole('button', { name: 'ซ่อนกลุ่มโครงการ' })).toHaveAttribute('aria-expanded', 'true');
   expect(writes).toEqual([]);
 });
 
 test('out-of-scope group selection keeps the toggle and source action stays read-only for viewers', async ({ page }) => {
   const { writes } = await fixture(page, 'viewer');
-  await page.goto('/?view=brands&bopen=00025&bother=1');
-  await page.locator('.project-group-list a[href*="group=MARKETING-G&"]').first().click();
+  await page.goto('/website?view=projects&group_state=marketing_reference&group=MARKETING-G&rem_brand=00025&pother=1');
   await expect(page.getByRole('checkbox', { name: 'แสดงโครงการปิด ถูกลบ และไม่ทราบสถานะ' })).toBeChecked();
   await page.getByLabel('ค้นหาโครงการ แบรนด์ หรือรหัส REM').fill('NEW');
   await page.getByRole('button', { name: 'ดูต้นทาง', exact: true }).click();

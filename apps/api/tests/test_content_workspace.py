@@ -142,6 +142,42 @@ def test_workspace_tree_page_and_faq_gets_are_read_only_and_bounded(permission_a
     assert client.get(paths[1] + '?phase=UNRELATED', headers=h('viewer')).status_code == 404
 
 
+def test_workspace_member_phase_never_changes_parent_scope(permission_accounts):
+    client, ids = permission_accounts
+    project = run(setup_project(ids['editor']))[0]
+    phase = project['rem_project_id']
+
+    async def brand_ref():
+        operator = await disposable_operator()
+        try:
+            return await operator.fetchval('select public_brand_id from hub.brands where id=$1', project['brand_id'])
+        finally:
+            await operator.close()
+
+    brand = run(brand_ref())
+    for kind, ref in [('corporate', 'sena'), ('business', 'residential'), ('brand', brand)]:
+        path = f'/v1/admin/content/workspace/{kind}/{ref}'
+        response = client.get(path, headers=h('viewer'), params={'phase': phase})
+        assert response.status_code == 200, response.text
+        page = response.json()['data']
+        assert page['entity']['kind'] == kind and page['selected_phase'] is None
+        if kind == 'brand':
+            assert phase in {p['rem_project_id'] for p in page['phases']}
+        else:
+            assert page['phases'] == []
+        response = client.get(path + '/faq', headers=h('viewer'), params={'phase': phase, 'limit': 1})
+        assert response.status_code == 200, response.text
+        result = response.json()['data']
+        assert result['page_scope'] == {'type': kind, 'id': ref}
+        assert result['selected_phase'] is None
+        assert all(row['facts'] == [] for row in result['items'])
+
+    run(set_bit(ids['viewer'], 'brands', can_view=False))
+    fallback = client.get(f'/v1/admin/content/workspace/brand/{brand}', headers=h('viewer'), params={'phase': phase})
+    assert fallback.status_code == 200, fallback.text
+    assert fallback.json()['data']['faq_only'] is True and fallback.json()['data']['selected_phase'] is None
+
+
 def test_workspace_source_denial_positive_neighbour_and_admin_without_management(permission_accounts):
     client, ids = permission_accounts
     p = run(setup_project(ids['editor']))[0]

@@ -62,7 +62,7 @@ for (const width of [1280, 390]) {
     await page.locator('#faq-short_answer-th').fill('{project} ให้ความสำคัญกับการอยู่อาศัย');
     await page.getByText('เลือกโครงการด้วยเงื่อนไข', { exact: true }).click();
     await page.getByRole('listbox', { name: 'ประเภทที่อยู่อาศัยในเงื่อนไข', exact: true }).selectOption('condominium');
-    await expect(page.getByLabel('เฟส REM ที่คำตอบนี้ใช้', { exact: false })).toBeDisabled();
+    await expect(page.getByLabel('โครงการหรือเฟสที่ใช้คำตอบนี้', { exact: false })).toBeDisabled();
     await page.getByRole('button', { name: 'ดูรายชื่อเฟสที่ตรงเงื่อนไข', exact: true }).click();
     await expect(page.getByText(/ตรงเงื่อนไข \d+ เฟส · ยังไม่ตรึงเพื่อเผยแพร่/)).toBeVisible();
     await fits(page); await page.screenshot({ path: `artifacts/project-content-phase6/rule-${width}.png`, fullPage: true });
@@ -74,6 +74,6 @@ for (const width of [1280, 390]) {
     await page.getByRole('button', { name: 'แก้ไขเป็นฉบับใหม่', exact: true }).click();
     await expect(page.getByRole('listbox', { name: 'ประเภทที่อยู่อาศัยในเงื่อนไข', exact: true })).toHaveValues(['condominium']);
     await page.getByRole('button', { name: 'ล้างเงื่อนไข', exact: true }).click();
-    await expect(page.getByLabel('เฟส REM ที่คำตอบนี้ใช้', { exact: false })).toBeEnabled();
+    await expect(page.getByLabel('โครงการหรือเฟสที่ใช้คำตอบนี้', { exact: false })).toBeEnabled();
   });
 }

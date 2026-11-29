@@ -10,8 +10,8 @@ const emptyContact: Contact = { id: "", revision: 0, channel: "phone", value: ""
 const freeWebmail = (value: string) => ["gmail.com", "hotmail.com", "outlook.com", "yahoo.com", "icloud.com", "live.com"].includes(value.trim().split("@")[1]?.toLowerCase());
 const mailboxWarning = "ข้อควรระวัง: อีเมลนี้ใช้บริการอีเมลฟรี ใช้ได้หากเป็นกล่องส่วนกลางของบริษัท กรุณาตรวจว่าไม่ใช่ที่อยู่ส่วนบุคคล และให้ผู้อนุมัติอีกคนตรวจสอบก่อนเผยแพร่";
 
-export function ContentContacts({ items, catalog, apiBase, canEdit, onChanged, onEditingChange }: {
-  items: Contact[]; catalog: FieldCatalog; apiBase: string; canEdit: boolean; onChanged: () => Promise<void>; onEditingChange?: (value: boolean) => void;
+export function ContentContacts({ heading = "ช่องทางติดต่อ", items, catalog, apiBase, canEdit, onChanged, onEditingChange }: {
+  heading?: string; items: Contact[]; catalog: FieldCatalog; apiBase: string; canEdit: boolean; onChanged: () => Promise<void>; onEditingChange?: (value: boolean) => void;
 }) {
   const [editing, setEditing] = useState<Contact | null>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -41,7 +41,7 @@ export function ContentContacts({ items, catalog, apiBase, canEdit, onChanged, o
       await onChanged(); setEditing(null); setNotice("บันทึกช่องทางติดต่อแล้ว");
     } catch (error) { setError(errorMessage(error)); } finally { setPending(false); }
   }
-  return <section className="content-section" aria-label="ช่องทางติดต่อ"><div className="content-toolbar"><h2>ช่องทางติดต่อ</h2>{canEdit && !editing && <button className="button secondary" disabled={pending || Boolean(workflowActive)} onClick={() => { setEditing({ ...emptyContact }); setError(""); setNotice(""); }}>เพิ่มช่องทางติดต่อ</button>}</div>
+  return <section className="content-section" aria-label={heading}><div className="content-toolbar"><h2>{heading}</h2>{canEdit && !editing && <button className="button secondary" disabled={pending || Boolean(workflowActive)} onClick={() => { setEditing({ ...emptyContact }); setError(""); setNotice(""); }}>เพิ่มช่องทางติดต่อ</button>}</div>
     <p className="field-help">ใช้ช่องทางธุรกิจของโครงการหรือองค์กร อีเมลใช้ได้ทุกโดเมน แต่ต้องยืนยันว่าเป็นกล่องส่วนกลางของบริษัท และผ่านผู้อนุมัติอีกคนก่อนเผยแพร่</p>
     {error && <p className="notice error" role="alert">{error} ข้อมูลที่กรอกยังอยู่</p>}{notice && <p className="notice success" role="status">{notice}</p>}
     {editing && <form ref={form} inert={Boolean(workflowActive)} onSubmit={event => { event.preventDefault(); void save(); }}><fieldset disabled={pending || !canEdit}>

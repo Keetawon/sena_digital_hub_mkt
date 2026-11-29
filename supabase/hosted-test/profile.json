@@ -503,6 +503,11 @@
       "name": "202611270100_event_hub.sql",
       "canonical_sha256": "532d1ff62da83406fb01baaac5172e34d92c0c4bb2819e90961949a728b657b5",
       "executed_sha256": "532d1ff62da83406fb01baaac5172e34d92c0c4bb2819e90961949a728b657b5"
+    },
+    {
+      "name": "202611280101_ux_ia_and_faq_speedup.sql",
+      "canonical_sha256": "46497ba09a54537b586317be9530e597db73123fb652d970fb142c99f16efcf7",
+      "executed_sha256": "46497ba09a54537b586317be9530e597db73123fb652d970fb142c99f16efcf7"
     }
   ]
 }

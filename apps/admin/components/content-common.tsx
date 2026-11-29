@@ -188,12 +188,12 @@ export function ContentLabel({ htmlFor, field, children }: { htmlFor?: string; f
 export function ExposureInput({ value, onChange }: { value: Exposure; onChange: (value: Exposure) => void }) {
   return <label data-workspace-field="ai_exposure" tabIndex={-1} className="content-input">ใช้ข้อมูลนี้ในช่องทางใด<select value={value} onChange={event => onChange(event.target.value as Exposure)}>{Object.entries(exposureLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>;
 }
-export function BilingualInput({ id, field, label, value, onChange, rows = 3, maxLength = 12000, translationHint = true }: {
-  id: string; field?: ContentField; label?: string; value: Locales; onChange: (value: Locales) => void; rows?: number; maxLength?: number; translationHint?: boolean;
+export function BilingualInput({ id, field, label, value, onChange, rows = 3, maxLength = field?.validation.max_length ?? 12000, translationHint = true, titledCard = false }: {
+  id: string; field?: ContentField; label?: string; value: Locales; onChange: (value: Locales) => void; rows?: number; maxLength?: number; translationHint?: boolean; titledCard?: boolean;
 }) {
-  return <div className="content-bilingual"><div className="content-input"><ContentLabel htmlFor={`${id}-th`} field={field}>{label ?? field?.label.th}</ContentLabel>
+  return <div className="content-bilingual"><div className="content-input">{titledCard ? <label htmlFor={`${id}-th`}>เนื้อหาภาษาไทย</label> : <ContentLabel htmlFor={`${id}-th`} field={field}>{label ?? field?.label.th}</ContentLabel>}
     <textarea id={`${id}-th`} rows={rows} maxLength={maxLength} value={value.th ?? ""} onChange={event => onChange({ ...value, th: event.target.value })} /></div>
-    <div className="content-input"><label htmlFor={`${id}-en`}>{label ?? field?.label.th} (ภาษาอังกฤษ)</label><textarea id={`${id}-en`} rows={rows} maxLength={maxLength} lang="en" value={value.en ?? ""} onChange={event => onChange({ ...value, en: event.target.value })} />
+    <div className="content-input"><label htmlFor={`${id}-en`}>{titledCard ? "เนื้อหาภาษาอังกฤษ (English)" : `${label ?? field?.label.th} (ภาษาอังกฤษ)`}</label><textarea id={`${id}-en`} rows={rows} maxLength={maxLength} lang="en" value={value.en ?? ""} onChange={event => onChange({ ...value, en: event.target.value })} />
       {translationHint && <p className="field-help">บันทึกคำแปลที่มีอยู่ได้ แล้วตรวจยืนยันในแท็บภาษาอังกฤษ</p>}</div></div>;
 }
 

@@ -62,7 +62,9 @@ ALLOWED_SCOPE_TYPES = frozenset({'corporate', 'project_group', 'programme'})
 SCOPE_ID_RE = re.compile(r'^[^\x00-\x1f/\\]{1,200}$')
 SECTION_KEY_RE = re.compile(r'^[a-z][a-z0-9_.]{1,100}$')
 
-SECTION_PROJECTION_SQL = """coalesce((
+SECTION_SCOPE_SQL = """(s.scope_type = $1 or ($1 = 'project_group' and s.scope_type = 'rem_project_group'
+                                            and s.section_key is not null)) and s.scope_id = $2"""
+SECTION_PROJECTION_SQL = f"""coalesce((
     select jsonb_agg(jsonb_build_object(
         'id', s.id, 'section_key', s.section_key, 'revision', s.revision, 'state', s.state, 'version', to_jsonb(v),
         'history', (select coalesce(jsonb_agg(to_jsonb(h) order by version_no desc), '[]') from
@@ -70,7 +72,7 @@ SECTION_PROJECTION_SQL = """coalesce((
     ) order by s.section_key)
     from hub.content_sections s
     join lateral (select * from hub.content_section_versions where section_id = s.id order by version_no desc limit 1) v on true
-    where s.scope_type = $1 and s.scope_id = $2
+    where {SECTION_SCOPE_SQL}
 ), '[]')"""
 
 
@@ -200,7 +202,7 @@ def register_project_content_routes(app, authentication, database):
                 'translations', coalesce((
                     select jsonb_agg(t) from jsonb_array_elements(hub.content_translation_list('knowledge', $2)) t
                     where t->>'owner_type' = 'section'
-                      and exists(select 1 from hub.content_sections s where s.scope_type = $1 and s.scope_id = $2 and s.id::text = t->>'owner_key')
+                      and exists(select 1 from hub.content_sections s where {SECTION_SCOPE_SQL} and s.id::text = t->>'owner_key')
                 ), '[]')
             )""",
             scope_type,

@@ -123,6 +123,7 @@ test('promotion form focuses a Thai error summary and validates uppercase code a
   const dialog = page.getByRole('dialog'); await dialog.getByRole('button', { name: 'บันทึกร่างโปรโมชัน' }).click();
   await expect(dialog.getByRole('alert')).toBeFocused(); await expect(dialog.getByRole('alert').getByRole('link', { name: 'ชื่อโปรโมชัน (ภาษาไทย)' })).toBeVisible();
   await dialog.getByLabel('โครงการ', { exact: true }).selectOption(projectId);
+  await dialog.getByLabel('กำหนดรหัสโปรโมชันเอง').check();
   await dialog.getByLabel('รหัสโปรโมชัน', { exact: true }).fill('lowercase');
   for (const label of ['ชื่อโปรโมชัน', 'รายละเอียดโดยย่อ', 'เงื่อนไขสำหรับลูกค้า', 'ข้อกำหนดทางกฎหมาย', 'ข้อความสงวนสิทธิ์']) await dialog.getByLabel(`${label} (ภาษาไทย)`, { exact: true }).fill('ข้อมูลตัวอย่าง');
   await dialog.getByLabel('เริ่มใช้สิทธิ์', { exact: true }).fill('2026-10-15T09:00'); await dialog.getByLabel('สิ้นสุดสิทธิ์ (ไม่รวมเวลานี้)', { exact: true }).fill('2026-10-14T09:00');

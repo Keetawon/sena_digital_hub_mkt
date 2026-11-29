@@ -97,6 +97,20 @@ try {
   assert.equal(Number((await setup.query('select count(*) n from hub.publication_releases where published_by=$1', [actors.publisher])).rows[0].n), 2);
   assert.equal(Number((await setup.query('select count(*) n from hub.promotion_versions where published_by=$1', [actors.publisher])).rows[0].n), 5);
   console.log('PASS: a waiting release rejects the changed item and publishes only its unchanged approved neighbor');
+
+  const draft = { project_id: project, benefit_type: 'other', starts_at: new Date().toISOString(),
+    ends_at: new Date(Date.now() + 86_400_000).toISOString(), title: { th: 'ทดสอบออกรหัสพร้อมกัน' } };
+  await Promise.all([first, second].map(async client => {
+    await begin(client, 'editor');
+    await client.query("select set_config('app.actor_id',$1,true)", [actor]);
+  }));
+  const issuedFirst = await rpc(first, 'create', null, draft);
+  const issuedSecond = await releaseLock(rpc(second, 'create', null, draft));
+  await second.query('commit'); pending = undefined;
+  assert.match(issuedFirst.code, /^PRM-PRJ-\d{4}-\d{3}$/);
+  assert.match(issuedSecond.code, /^PRM-PRJ-\d{4}-\d{3}$/);
+  assert.notEqual(issuedFirst.code, issuedSecond.code);
+  console.log('PASS: concurrent promotion drafts commit with distinct generated codes');
 } finally {
   await first.query('rollback').catch(() => {});
   await pending?.catch(() => {});

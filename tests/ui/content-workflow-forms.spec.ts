@@ -383,9 +383,26 @@ test('source Approve without a publish special leads to the single queue, never 
   await expect(page.locator('.publication-actions a')).toHaveText(text.queue);
   await expect(page.locator('.publication-actions button')).toHaveCount(0);
   await data.visit(`/website/brand/${brandId}?tab=data&section=identity`);
-  await expect(page.locator('.publish-block a')).toHaveAttribute('href', `/publish?source=brand&id=${brandId}`);
-  await expect(page.locator('.publish-block a')).toHaveText(text.queue);
-  await expect(page.locator('.publish-block button')).toHaveCount(0);
+  const brandData = page.locator('.entity-embedded-brand[data-entity-panel="data"]');
+  const queue = brandData.getByRole('link', { name: text.queue, exact: true });
+  const queueHref = `/publish?source=brand&id=${brandId}`;
+  await expect(queue).toHaveAttribute('href', queueHref);
+  await expect(brandData.locator('.brand-readiness')).toHaveCount(0);
+
+  const name = brandData.getByLabel('ชื่อแบรนด์ที่ใช้เผยแพร่', { exact: true });
+  const original = await name.inputValue();
+  await name.fill(original + ' edited');
+  await expect(queue).toBeDisabled();
+  await expect(queue).not.toHaveAttribute('href', /.+/);
+  await name.fill(original);
+  await expect(queue).toHaveAttribute('href', queueHref);
+
+  const contacts = brandData.getByRole('region', { name: 'ช่องทางติดต่อแบรนด์', exact: true });
+  await contacts.getByRole('button', { name: 'เพิ่มช่องทางติดต่อ', exact: true }).click();
+  await expect(queue).toBeDisabled();
+  await expect(queue).not.toHaveAttribute('href', /.+/);
+  await contacts.getByRole('button', { name: 'ยกเลิก', exact: true }).click();
+  await expect(queue).toHaveAttribute('href', queueHref);
   expect(data.commands).toHaveLength(0); expect(data.ordinaryWrites).toHaveLength(0);
 });
 

@@ -96,7 +96,7 @@ export function canOpenPage(account: HubAccount, path: string, query: URLSearchP
     return /^\/website\/business\/[a-z][a-z0-9_]{1,63}$/.exec(path)?.[0] === path && account.status === "ACTIVE" && internal
       && !account.agency_code && !account.agency && can(account.capabilities, "knowledge");
   }
-  const entity = /^\/website\/(corporate|business|brand|project|programme|project_group|unit_type)\/[^/]+$/.exec(path);
+  const entity = /^\/website\/(corporate|business|brand|project|programme|project_group|project-group|unit_type)\/[^/]+$/.exec(path);
   if (entity) return account.status === "ACTIVE" && canWorkspace(account.capabilities) && (can(account.capabilities, "knowledge") || can(account.capabilities, entity[1] === "brand" ? "brands" : "projects"));
   if (path === "/" && query.get("tab") === "faq" && (query.has("project") || query.has("brand"))) return can(account.capabilities, "knowledge");
   const permission = pagePermission(path, query);

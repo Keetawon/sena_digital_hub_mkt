@@ -471,7 +471,7 @@ def test_business_tree_keeps_knowledge_only_brand_references_minimal(permission_
         db = await runtime()
         try:
             tree = await call(db, ids['viewer'], "select hub.workspace_tree('corporate','sena','',null,100)")
-            business = next(item for item in tree['items'] if item['kind'] == 'business')
+            business = next(item for item in tree['items'] if item['kind'] == 'business' and item['ref'] == 'residential')
             assert business['ref'] == 'residential' and business['parent'] == {'kind': 'corporate', 'ref': 'sena'}
             await set_bit(ids['viewer'], 'brands', can_view=False, connection=db, manager=ids['admin'])
             await set_bit(ids['viewer'], 'projects', can_view=False, connection=db, manager=ids['admin'])
@@ -498,7 +498,7 @@ def test_assistant_saved_business_faq_and_section_evidence_rechecks_exact_source
             key = await question(db, ids)
             faq, body = await answer(db, ids, key, 'business', 'residential', [project['rem_project_id']])
             business_section = await call(db, ids['editor'], "select hub.save_content_section('business','residential','section.project_intro',0,$1)", {'body': {'th': 'Saved business narrative'}})
-            brand_section = await call(db, ids['editor'], "select hub.save_content_section('brand',$1,'section.project_intro',0,$2)", brand['public_brand_id'], {'body': {'th': 'Saved brand narrative'}})
+            brand_section = await call(db, ids['editor'], "select hub.save_content_section('brand',$1,'section.brand_concept',0,$2)", brand['public_brand_id'], {'body': {'th': 'Saved brand narrative'}})
             catalog_version = await operator.fetchval("select hub.web_hash(to_jsonb(b)) from hub.businesses b where code='residential'")
             session = await call(db, ids['viewer'], 'select internal.assistant_run_create($1)', {'mode': 'SYNTHETIC', 'config_version': 'w5-evidence'})
             sources = [
