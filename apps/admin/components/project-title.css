@@ -1,0 +1,11 @@
+/* (รหัสโครงการ) leads every project title. The action token is the established
+   link/accent pair in both themes (>= 4.5:1 on surface and canvas), so the code
+   stays crisp without a new color pairing and matches link hover inside <a>. */
+.project-code-prefix {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--action);
+  overflow-wrap: anywhere;
+}

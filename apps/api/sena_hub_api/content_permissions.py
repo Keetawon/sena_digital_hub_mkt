@@ -346,6 +346,7 @@ SHARED_RULES = {
     ('GET', '/v1/admin/content/fields'): 'content_registry',
     ('POST', '/v1/admin/content/translations/{translation_id}/review'): 'content_translation',
     ('POST', '/v1/admin/content/translations/{translation_id}/retry'): 'content_translation',
+    ('POST', '/v1/admin/content/translate-inline'): 'content_translation',
     ('GET', '/health'): 'health',
     ('GET', '/v1/capabilities'): 'environment',
     ('GET', '/v1/me'): 'own_account',

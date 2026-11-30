@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { request } from "./hub-request";
+import { InlineTranslateButton } from "./content-common";
 import { bangkokISO, dateTime, ErrorSummary, Field, localBangkok } from "./content-operations-shared";
 import { workspaceName, workspaceText as text } from "@/lib/unified-workspace";
 import { contentScopeText } from "@/lib/content-scope-text";
@@ -15,6 +16,27 @@ const presets = [
   ["free_common_fee", "ฟรีค่าส่วนกลาง", "months"], ["furniture", "ฟรีเฟอร์นิเจอร์", ""],
   ["gift", "บัตรกำนัล", "THB"], ["rate_subsidy", "ดอกเบี้ยพิเศษ", "percent"],
 ] as const;
+
+function PromotionTextPair({ id, label, thaiLabel, th, en, onThai, onEnglish, fieldKey, maxLength,
+  singleLine = false, required = false, invalid, disabled }: {
+  id: string; label: string; thaiLabel?: string; th: string; en: string; onThai: (value: string) => void;
+  onEnglish: (value: string) => void; fieldKey?: string; maxLength: number; singleLine?: boolean;
+  required?: boolean; invalid?: boolean; disabled: boolean;
+}) {
+  const normalize = (input: string) => singleLine ? input.replace(/[\r\n]+/g, " ") : input;
+  return <div className="content-bilingual">
+    <Field id={id} label={thaiLabel ?? `${label} (ภาษาไทย)`}>
+      <textarea id={id} className="registry-input promo-autogrow" rows={singleLine ? 2 : 3} lang="th"
+        value={th} maxLength={maxLength} required={required} aria-invalid={invalid} onChange={event => onThai(normalize(event.target.value))} />
+    </Field>
+    <Field id={`${id}-en`} label={`${label} (ภาษาอังกฤษ)`}>
+      <InlineTranslateButton thaiText={th} englishText={en} fieldKey={fieldKey} maxLength={maxLength}
+        disabled={disabled} singleLine={singleLine} onTranslated={onEnglish} />
+      <textarea id={`${id}-en`} className="registry-input promo-autogrow" rows={singleLine ? 2 : 3} lang="en"
+        value={en} maxLength={maxLength} onChange={event => onEnglish(normalize(event.target.value))} />
+    </Field>
+  </div>;
+}
 
 export function PromotionEditor({ promotion, projects, brands, references, defaultProject, defaultBrand = "", defaultGroup = "", defaultTier, contextLocked = false, excludeProject, suggestion, onSaved, onDirty, disabled = false }: {
   promotion?: Promotion; projects: Project[]; brands: Brand[]; references: PromotionReferences; defaultProject: string; defaultBrand?: string; defaultGroup?: string;
@@ -41,8 +63,10 @@ export function PromotionEditor({ promotion, projects, brands, references, defau
   const [customCode, setCustomCode] = useState(false);
   const [dates, setDates] = useState<Record<keyof typeof windows, string>>({ booking_from: promotion?.booking_from ?? "", booking_to: promotion?.booking_to ?? "", transfer_from: promotion?.transfer_from ?? "", transfer_to: promotion?.transfer_to ?? "" });
   const [items, setItems] = useState<BenefitItem[]>(promotion?.benefit_items?.length ? promotion.benefit_items : [{ benefit_type: promotion?.benefit_type ?? "other", benefit_value: promotion?.benefit_value ?? null, benefit_unit: promotion?.benefit_unit ?? null, label: {} }]);
-  const [english, setEnglish] = useState<Record<string, string>>(() => Object.fromEntries(Object.keys(textFields).map(key => [key, promotion?.[key as keyof typeof textFields]?.en ?? ""])));
-  const [englishOpen, setEnglishOpen] = useState(() => Object.values(english).some(value => value.trim()));
+  const [english, setEnglish] = useState<Record<string, string>>(() => ({
+    ...Object.fromEntries(Object.keys(textFields).map(key => [key, promotion?.[key as keyof typeof textFields]?.en ?? ""])),
+    campaignName: promotion?.campaign_name?.en ?? "", highlight: promotion?.highlight_badge?.en ?? "", unitNote: promotion?.unit_scope_note?.en ?? "",
+  }));
   const [value, setValue] = useState(() => ({ code: promotion?.code ?? "", title: promotion?.title?.th ?? suggestion?.text.title ?? "", summary: promotion?.summary?.th ?? suggestion?.text.summary ?? "", conditions_public: promotion?.conditions_public?.th ?? suggestion?.text.conditions_public ?? "", legal_terms: promotion?.legal_terms?.th ?? "", disclaimer: promotion?.disclaimer?.th ?? "", highlight: promotion?.highlight_badge?.th ?? "", unitNote: promotion?.unit_scope_note?.th ?? "", campaignName: promotion?.campaign_name?.th ?? "", campaignSlug: promotion?.campaign_slug ?? "", adsCode: promotion?.ads_campaign_code ?? "", starts_at: localBangkok(promotion?.starts_at), ends_at: localBangkok(promotion?.ends_at), priority: String(promotion?.priority ?? 0), source_offer_key: promotion?.source_offer_key ?? "" }));
   const [stackable, setStackable] = useState(promotion?.stackable ?? false), [synthetic, setSynthetic] = useState(promotion?.synthetic ?? false);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [invalid, setInvalid] = useState<{ id: string; label: string }[]>([]);
@@ -51,6 +75,7 @@ export function PromotionEditor({ promotion, projects, brands, references, defau
   const programmeScope = tier === "corporate" && Boolean(programme);
   function changed() { setCopyDirty(true); onDirty(true); }
   function update(key: keyof typeof value, next: string) { setValue(previous => ({ ...previous, [key]: next })); changed(); }
+  function updateEnglish(key: string, next: string) { setEnglish(previous => ({ ...previous, [key]: next })); changed(); }
   function scopeChanged() { setScopeDirty(true); onDirty(true); }
   function inclusionEdited() { setInclusionChanged(true); scopeChanged(); }
   function chooseTier(next: PromotionTier) { setTier(next); setTargets([]); setExcluded([]); setProgramme(""); setAllProjects(false); inclusionEdited(); }
@@ -108,10 +133,9 @@ export function PromotionEditor({ promotion, projects, brands, references, defau
     if (items.some(item => item.benefit_type === "discount_pct" && Number(item.benefit_value) > 100)) errors.push({ id: "promotion-benefit_value", label: "ส่วนลดร้อยละต้องไม่เกิน 100" });
     setInvalid(errors); if (errors.length) { setError("กรุณาตรวจสอบข้อมูลก่อนบันทึก"); return; }
     setBusy(true); setError("");
-    const cleanLocale = (prior: Record<string, string | undefined> | undefined, thText: string) => {
-      if (!thText.trim()) return {};
+    const cleanLocale = (prior: Record<string, string | undefined> | undefined, key: "campaignName" | "highlight" | "unitNote") => {
       const next: Record<string, string> = {};
-      for (const [loc, textVal] of Object.entries({ ...(prior ?? {}), th: thText })) {
+      for (const [loc, textVal] of Object.entries({ ...prior, th: value[key], en: english[key] })) {
         if (typeof textVal === "string" && textVal.trim()) next[loc] = textVal;
       }
       return next;
@@ -121,9 +145,9 @@ export function PromotionEditor({ promotion, projects, brands, references, defau
         ...(suggestion ? { suggestion: { kind: suggestion.kind, ref: suggestion.ref, phase: suggestion.phase, candidate_id: suggestion.candidate_id, source: suggestion.source } } : {}) }),
       ...Object.fromEntries(Object.keys(textFields).map(key => [key, { ...(promotion?.[key as keyof typeof textFields] ?? {}), th: value[key as keyof typeof textFields], en: english[key] }])),
       ...(["corporate", "campaign"].includes(tier) ? { all_active_projects: allProjects } : {}), ...(tier === "corporate" ? { programme_key: programme || null } : {}),
-      campaign_name: cleanLocale(promotion?.campaign_name, value.campaignName), campaign_slug: value.campaignSlug || null, ads_campaign_code: value.adsCode || null,
-      highlight_badge: cleanLocale(promotion?.highlight_badge, value.highlight),
-      unit_scope_note: tier === "project" ? cleanLocale(promotion?.unit_scope_note, value.unitNote) : {},
+      campaign_name: tier === "campaign" ? cleanLocale(promotion?.campaign_name, "campaignName") : promotion?.campaign_name ?? {}, campaign_slug: value.campaignSlug || null, ads_campaign_code: value.adsCode || null,
+      highlight_badge: cleanLocale(promotion?.highlight_badge, "highlight"),
+      unit_scope_note: tier === "project" ? cleanLocale(promotion?.unit_scope_note, "unitNote") : {},
       benefit_items: items, benefit_type: items[0]?.benefit_type ?? "other", benefit_value: items[0]?.benefit_value ?? null, benefit_unit: items[0]?.benefit_unit ?? null,
       audience, targets, excluded_project_ids: excluded, ...Object.fromEntries(Object.entries(dates).map(([key, val]) => [key, val || null])),
       stackable, priority: Number(value.priority), source_offer_key: value.source_offer_key || null,
@@ -160,8 +184,8 @@ export function PromotionEditor({ promotion, projects, brands, references, defau
               <input id="promotion-code" className="registry-input" value={value.code} disabled={Boolean(promotion)} maxLength={80} pattern={"[A-Z0-9][A-Z0-9_\\-]{0,79}"} aria-invalid={invalidField("promotion-code")} onChange={e => update("code", e.target.value)} />
             </Field>}
           </div>
-          {tier === "campaign" && <><Field id="promotion-campaign-name" label="ชื่อแคมเปญ (ภาษาไทย)"><textarea id="promotion-campaign-name" className="registry-input promo-autogrow" rows={2} maxLength={300} value={value.campaignName} onChange={e => update("campaignName", e.target.value.replace(/[\r\n]+/g, " "))} /></Field><Field id="promotion-campaign-slug" label="ชื่อแคมเปญในลิงก์" hint="ภาษาอังกฤษตัวเล็ก ตัวเลข และขีดกลาง"><input id="promotion-campaign-slug" className="registry-input" maxLength={120} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" value={value.campaignSlug} onChange={e => update("campaignSlug", e.target.value)} /></Field><Field id="promotion-ads-code" label="รหัสแคมเปญโฆษณาอ้างอิง" hint="ข้อมูลอ้างอิง ไม่เชื่อมการอนุมัติงบโฆษณา"><input id="promotion-ads-code" className="registry-input" maxLength={200} value={value.adsCode} onChange={e => update("adsCode", e.target.value)} /></Field></>}
-          {tier === "project" && <Field id="promotion-unit-note" label="เงื่อนไขแปลงหรือยูนิตที่ร่วมรายการ"><textarea id="promotion-unit-note" className="registry-input promo-autogrow" rows={2} maxLength={2000} value={value.unitNote} onChange={e => update("unitNote", e.target.value)} /></Field>}
+          {tier === "campaign" && <><PromotionTextPair id="promotion-campaign-name" label="ชื่อแคมเปญ" th={value.campaignName} en={english.campaignName} maxLength={300} singleLine required={Boolean(english.campaignName.trim())} onThai={next => update("campaignName", next)} onEnglish={next => updateEnglish("campaignName", next)} disabled={busy || disabled} /><Field id="promotion-campaign-slug" label="ชื่อแคมเปญในลิงก์" hint="ภาษาอังกฤษตัวเล็ก ตัวเลข และขีดกลาง"><input id="promotion-campaign-slug" className="registry-input" maxLength={120} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" value={value.campaignSlug} onChange={e => update("campaignSlug", e.target.value)} /></Field><Field id="promotion-ads-code" label="รหัสแคมเปญโฆษณาอ้างอิง" hint="ข้อมูลอ้างอิง ไม่เชื่อมการอนุมัติงบโฆษณา"><input id="promotion-ads-code" className="registry-input" maxLength={200} value={value.adsCode} onChange={e => update("adsCode", e.target.value)} /></Field></>}
+          {tier === "project" && <PromotionTextPair id="promotion-unit-note" label="เงื่อนไขแปลงหรือยูนิตที่ร่วมรายการ" thaiLabel="เงื่อนไขแปลงหรือยูนิตที่ร่วมรายการ" th={value.unitNote} en={english.unitNote} maxLength={2000} onThai={next => update("unitNote", next)} onEnglish={next => updateEnglish("unitNote", next)} disabled={busy || disabled} />}
         </div></section>
         <section className="promo-form-group promo-scope-editor"><div className="promo-section-head"><h4>กลุ่มเป้าหมายและขอบเขตโครงการ</h4>{!scopeOpen && <button type="button" className="button secondary" onClick={() => setScopeOpen(true)}>แก้ไขขอบเขตและช่วงเวลา</button>}</div>
           <p>{text.promotion_owner}: {promotionTiers[tier]}</p>
@@ -180,22 +204,26 @@ export function PromotionEditor({ promotion, projects, brands, references, defau
         </section>
         <section className="promo-form-group"><h4 className="promo-form-group-title">2. สิทธิประโยชน์และระยะเวลาแคมเปญ</h4>
           <div className="promo-presets" aria-label="สิทธิประโยชน์ที่ใช้บ่อย">{presets.map(([type, label, unit]) => <button key={type} type="button" className="promo-pill" disabled={items.length >= 20} onClick={() => addBenefit(type, label, unit)}>{label}</button>)}</div>
-          {items.map((item, index) => <fieldset key={index} className="promo-benefit-item"><legend>สิทธิประโยชน์รายการที่ {index + 1}</legend><div className="content-grid">
+          {items.map((item, index) => <fieldset key={`${items.length}:${index}`} className="promo-benefit-item"><legend>สิทธิประโยชน์รายการที่ {index + 1}</legend><div className="content-grid">
             <Field id={index ? `promotion-benefit_type-${index}` : "promotion-benefit_type"} label={index ? `ประเภทสิทธิประโยชน์ ${index + 1}` : "ประเภทสิทธิประโยชน์"}><select id={index ? `promotion-benefit_type-${index}` : "promotion-benefit_type"} className="registry-input" value={item.benefit_type} onChange={e => benefit(index, { benefit_type: e.target.value })}>{Object.entries(benefitLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
             <Field id={index ? `promotion-benefit_value-${index}` : "promotion-benefit_value"} label={index ? `มูลค่าสิทธิประโยชน์ ${index + 1}` : "มูลค่าสิทธิประโยชน์"} hint="วางตัวเลขมีลูกน้ำได้ · ทศนิยมไม่เกิน 2 ตำแหน่ง"><input id={index ? `promotion-benefit_value-${index}` : "promotion-benefit_value"} className="registry-input" inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?" value={item.benefit_value ?? ""} onChange={e => benefit(index, { benefit_value: e.target.value.replaceAll(",", "") || null })} /></Field>
             <Field id={index ? `promotion-benefit_unit-${index}` : "promotion-benefit_unit"} label={index ? `หน่วยสิทธิประโยชน์ ${index + 1}` : "หน่วยสิทธิประโยชน์"}><select id={index ? `promotion-benefit_unit-${index}` : "promotion-benefit_unit"} className="registry-input" value={item.benefit_unit ?? ""} onChange={e => benefit(index, { benefit_unit: e.target.value || null })}><option value="">ไม่ระบุ</option>{Object.entries(benefitUnits).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
-            <Field id={`promotion-benefit-label-${index}`} label={`ข้อความสิทธิประโยชน์ ${index + 1} (ภาษาไทย)`}><textarea id={`promotion-benefit-label-${index}`} className="registry-input promo-autogrow" rows={2} maxLength={300} value={item.label.th ?? ""} onChange={e => benefit(index, { label: { ...item.label, th: e.target.value.replace(/[\r\n]+/g, " ") } })} /></Field>
+            <PromotionTextPair id={`promotion-benefit-label-${index}`} label={`ข้อความสิทธิประโยชน์ ${index + 1}`} th={item.label.th ?? ""} en={item.label.en ?? ""} maxLength={300} singleLine onThai={next => benefit(index, { label: { ...item.label, th: next } })} onEnglish={next => benefit(index, { label: { ...item.label, en: next } })} disabled={busy || disabled} />
           </div>{items.length > 1 && <button type="button" className="button secondary" onClick={() => { setItems(previous => previous.filter((_, i) => i !== index)); changed(); }}>ลบรายการที่ {index + 1}</button>}</fieldset>)}
           <button type="button" className="button secondary" disabled={items.length >= 20} onClick={() => addBenefit()}>+ เพิ่มรายการสิทธิประโยชน์</button>
-          <div className="content-grid"><Field id="promotion-highlight" label="คำโปรยไฮไลต์บนการ์ด"><textarea id="promotion-highlight" className="registry-input promo-autogrow" rows={2} maxLength={300} value={value.highlight} onChange={e => update("highlight", e.target.value.replace(/[\r\n]+/g, " "))} /></Field><Field id="promotion-priority" label="ลำดับความสำคัญ"><input id="promotion-priority" className="registry-input" inputMode="numeric" pattern="[0-9]+" value={value.priority} onChange={e => update("priority", e.target.value)} /></Field>
+          <div className="content-grid"><PromotionTextPair id="promotion-highlight" label="คำโปรยไฮไลต์บนการ์ด" thaiLabel="คำโปรยไฮไลต์บนการ์ด" th={value.highlight} en={english.highlight} maxLength={300} singleLine onThai={next => update("highlight", next)} onEnglish={next => updateEnglish("highlight", next)} disabled={busy || disabled} /><Field id="promotion-priority" label="ลำดับความสำคัญ"><input id="promotion-priority" className="registry-input" inputMode="numeric" pattern="[0-9]+" value={value.priority} onChange={e => update("priority", e.target.value)} /></Field>
             {(["starts_at", "ends_at"] as const).map(key => <Field key={key} id={`promotion-${key}`} label={key === "starts_at" ? "เริ่มใช้สิทธิ์" : "สิ้นสุดสิทธิ์ (ไม่รวมเวลานี้)"} hint="เวลาประเทศไทย"><input id={`promotion-${key}`} className="registry-input" type="datetime-local" required value={value[key]} aria-invalid={invalidField(`promotion-${key}`)} onChange={e => update(key, e.target.value)} /></Field>)}
             {Object.entries(windows).map(([key, label]) => <Field key={key} id={`promotion-${key}`} label={label}><input id={`promotion-${key}`} className="registry-input" type="date" value={dates[key as keyof typeof dates]} onChange={e => { setDates(previous => ({ ...previous, [key]: e.target.value })); scopeChanged(); }} /></Field>)}
             <Field id="promotion-source_offer_key" label="รหัสข้อเสนอจากต้นทาง"><input id="promotion-source_offer_key" className="registry-input" value={value.source_offer_key} onChange={e => update("source_offer_key", e.target.value)} /></Field>
             <label className="registry-check"><input type="checkbox" checked={stackable} onChange={e => { setStackable(e.target.checked); changed(); }} />ใช้ร่วมกับโปรโมชันอื่นได้ตามเงื่อนไข</label>
           </div>
         </section>
-        <section className="promo-form-group"><h4 className="promo-form-group-title">3. ข้อความสื่อสารโปรโมชัน (ภาษาไทย)</h4><div className="content-grid">{Object.entries(textFields).map(([key, label]) => <Field key={key} id={`promotion-${key}`} label={`${label} (ภาษาไทย)`}>{key === "title" ? <textarea id={`promotion-${key}`} className="registry-input promo-autogrow" rows={2} maxLength={20000} value={value[key]} required aria-invalid={invalidField(`promotion-${key}`)} onChange={e => update(key, e.target.value.replace(/[\r\n]+/g, " "))} /> : <textarea id={`promotion-${key}`} className="registry-input promo-autogrow" rows={3} value={value[key as keyof typeof textFields]} maxLength={20000} onChange={e => update(key as keyof typeof textFields, e.target.value)} />}</Field>)}</div></section>
-        <details className="promo-subdrawer" open={englishOpen} onToggle={event => setEnglishOpen(event.currentTarget.open)}><summary>4. คำแปลภาษาอังกฤษ (ไม่บังคับตอนร่าง)</summary><div className="content-grid">{Object.entries(textFields).map(([key, label]) => <Field key={key} id={`promotion-${key}-en`} label={`${label} (ภาษาอังกฤษ)`}><textarea id={`promotion-${key}-en`} className="registry-input promo-autogrow" rows={key === "title" ? 2 : 3} lang="en" maxLength={20000} value={english[key]} onChange={e => { setEnglish(previous => ({ ...previous, [key]: key === "title" ? e.target.value.replace(/[\r\n]+/g, " ") : e.target.value })); changed(); }} /></Field>)}</div></details>
+        <section className="promo-form-group"><h4 className="promo-form-group-title">3. ข้อความสื่อสารโปรโมชัน</h4>
+          {Object.entries(textFields).map(([key, label]) => <PromotionTextPair key={key} id={`promotion-${key}`} label={label}
+            th={value[key as keyof typeof textFields]} en={english[key]} fieldKey={`promotion.${key}`} maxLength={20000}
+            singleLine={key === "title"} required={key === "title"} invalid={invalidField(`promotion-${key}`)}
+            onThai={next => update(key as keyof typeof textFields, next)} onEnglish={next => updateEnglish(key, next)} disabled={busy || disabled} />)}
+        </section>
         {!promotion && <label className="registry-check"><input type="checkbox" checked={synthetic} onChange={e => { setSynthetic(e.target.checked); changed(); }} />ใช้ข้อมูลสังเคราะห์สำหรับทดสอบระบบเท่านั้น (ไม่ต้องเลือกสำหรับโปรโมชันจริง)</label>}
         <PromotionScopeSummary projects={scope?.items ?? []} count={scope?.count} excludedCount={excluded.length} pending={scopePending} error={scopeError} />
         <div className="content-actions"><button type="submit" disabled={verifyingExclusions} className="registry-button primary" aria-busy={busy}>{busy ? "กำลังบันทึก…" : "บันทึกร่างโปรโมชัน"}</button></div>

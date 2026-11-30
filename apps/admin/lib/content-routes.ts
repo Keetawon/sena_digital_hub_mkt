@@ -18,6 +18,7 @@ const routes: Record<string, RegExp> = {
 };
 
 export function contentAllowsApi(path: string, method: string) {
+  if (path === "v1/admin/content/translate-inline") return method === "POST";
   if (/^v1\/admin\/events(?:\/|$)/.test(path)) return eventAllowsApi(path, method);
   if (/^v1\/admin\/content\/writing-aid(?:\/|$)/.test(path)) return writingAllowsApi(path, method);
   if (/^v1\/admin\/(?:accounts\/(?:content-scopes|bu-sync-runs|content-scope-settings)|content\/bu-notices)(?:\/|$)/.test(path)) return contentScopeAllowsApi(path, method);

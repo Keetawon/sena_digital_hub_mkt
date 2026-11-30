@@ -5,13 +5,13 @@ import { UploadResult } from "./upload-evidence";
 import { useHubPermissions } from "./accounts";
 import { AssetFileLink } from "./private-assets";
 
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import type { LocalRole } from "@/lib/local-session";
 import { ContentWorkflow } from "./content-workflow";
 import { request } from "./hub-request";
-import { WritingFields, useWritingTranslations, useFieldCatalog } from "./content-common";
+import { InlineTranslateButton, WritingFields, useWritingTranslations, useFieldCatalog } from "./content-common";
 import { WritingAidError, type WritingAcceptance } from "@/lib/writing-aid";
 import { Preview, RightsBadge, RightsDialog, uploadAsset, UploadCategory, type Asset } from "./project-assets";
 import "./commercial-types.css";
@@ -58,9 +58,9 @@ function TypeFields({ draft, onChange, models, disabled, prefix }: { draft: Draf
   const set = (key: keyof Draft, value: string | string[]) => onChange({ ...draft, [key]: value });
   return <fieldset className="ct-fields" disabled={disabled}>
     <legend className="visually-hidden">รายละเอียดแบบขาย</legend>
-    <div className="ct-field-grid"><div className="form-field"><label htmlFor={`${prefix}-name`}>ชื่อแบบขาย (ไทย) <span aria-hidden="true">*</span></label><input id={`${prefix}-name`} value={draft.name} required maxLength={200} onChange={event => set("name", event.target.value)} /></div><div className="form-field"><label htmlFor={`${prefix}-name-en`}>ชื่อแบบขาย (English)</label><input id={`${prefix}-name-en`} value={draft.name_en} maxLength={200} onChange={event => set("name_en", event.target.value)} /></div></div>
+    <div className="ct-field-grid"><div className="form-field"><label htmlFor={`${prefix}-name`}>ชื่อแบบขาย (ไทย) <span aria-hidden="true">*</span></label><input id={`${prefix}-name`} value={draft.name} required maxLength={200} onChange={event => set("name", event.target.value)} /></div><div className="form-field"><label htmlFor={`${prefix}-name-en`}>ชื่อแบบขาย (English)</label><InlineTranslateButton thaiText={draft.name} englishText={draft.name_en} fieldKey="commercial_type.public_name" maxLength={200} disabled={disabled} singleLine onTranslated={value => set("name_en", value)} /><input id={`${prefix}-name-en`} value={draft.name_en} maxLength={200} onChange={event => set("name_en", event.target.value)} /></div></div>
     <div className="form-field"><label htmlFor={`${prefix}-form`}>ประเภทแบบขาย</label><select id={`${prefix}-form`} value={draft.product_form} onChange={event => set("product_form", event.target.value)}><option value="">ยังไม่ระบุ</option>{Object.entries(forms).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></div>
-    <div className="ct-field-grid"><div className="form-field"><label htmlFor={`${prefix}-description`}>รายละเอียด (ไทย)</label><textarea id={`${prefix}-description`} rows={3} maxLength={4000} value={draft.description} onChange={event => set("description", event.target.value)} /></div><div className="form-field"><label htmlFor={`${prefix}-description-en`}>รายละเอียด (English)</label><textarea id={`${prefix}-description-en`} rows={3} maxLength={4000} value={draft.description_en} onChange={event => set("description_en", event.target.value)} /></div></div>
+    <div className="ct-field-grid"><div className="form-field"><label htmlFor={`${prefix}-description`}>รายละเอียด (ไทย)</label><textarea id={`${prefix}-description`} rows={3} maxLength={4000} value={draft.description} onChange={event => set("description", event.target.value)} /></div><div className="form-field"><label htmlFor={`${prefix}-description-en`}>รายละเอียด (English)</label><InlineTranslateButton thaiText={draft.description} englishText={draft.description_en} fieldKey="commercial_type.description" maxLength={4000} disabled={disabled} onTranslated={value => set("description_en", value)} /><textarea id={`${prefix}-description-en`} rows={3} maxLength={4000} value={draft.description_en} onChange={event => set("description_en", event.target.value)} /></div></div>
     <div className="ct-section-label">พื้นที่และห้อง</div><p className="field-help">เว้นว่างเมื่อยังไม่ทราบ · ระบุ 0 เมื่อยืนยันว่าไม่มี · พื้นที่เดียวกันให้กรอกต่ำสุดและสูงสุดเท่ากัน</p>
     <div className="ct-number-grid">{numbers.filter(field => !field.house || draft.product_form !== "condominium" || draft[field.key] !== "").map(field => <div className="form-field" key={field.key}><label htmlFor={`${prefix}-${field.key}`}>{field.label}</label><input id={`${prefix}-${field.key}`} type="number" min={field.area ? "0.01" : field.key === "storeys" ? "1" : "0"} step={["storeys", "parking_spaces"].includes(field.key) ? "1" : "any"} inputMode={field.area ? "decimal" : "numeric"} value={draft[field.key]} onChange={event => set(field.key, event.target.value)} /></div>)}</div>
     <div className="ct-section-label">ข้อมูลอ้างอิงจาก REM</div><SourceChoices models={models} selected={draft.source_model_ids} onChange={ids => set("source_model_ids", ids)} disabled={disabled} />
@@ -261,12 +261,22 @@ type BindingDraft = { room_tag: string; caption_th: string; caption_en: string; 
 const blankBinding = (): BindingDraft => ({ room_tag: "", caption_th: "", caption_en: "", alt_en: "", floor_number: "", asset_id: "", asset_role: "floor_plan", title: "", alt: "", floor_label: "", plan_revision: "", applicability_model_ids: [] });
 const assetRoles = { model_image: "ภาพแบบขาย", floor_plan: "แปลนแบบขาย", structural_plan: "แบบโครงสร้างภายใน" };
 function CommercialBindingExtras({ binding, setBinding, roomTags, storeys }: { binding: BindingDraft; setBinding: (value: BindingDraft) => void; roomTags: { code: string; label: Localized }[]; storeys: number | null }) {
+  const englishCaption = useId();
+  const englishAlt = useId();
   return <div className="ct-field-grid">
     <label>ประเภทห้องในภาพ<select value={binding.room_tag} onChange={e => setBinding({ ...binding, room_tag: e.target.value })}><option value="">ยังไม่ระบุ</option>{roomTags.map(tag => <option key={tag.code} value={tag.code}>{tag.label.th}</option>)}</select></label>
     {storeys != null && <label>ชั้นของแบบบ้าน<select value={binding.floor_number} onChange={e => setBinding({ ...binding, floor_number: e.target.value })}><option value="">ยังไม่ระบุ</option>{Array.from({ length: Math.min(storeys, 200) }, (_, i) => <option key={i + 1} value={i + 1}>ชั้น {i + 1}</option>)}</select></label>}
     <label>คำบรรยายภาพ (ไทย)<textarea value={binding.caption_th} maxLength={2000} onChange={e => setBinding({ ...binding, caption_th: e.target.value })} /></label>
-    <label>คำบรรยายภาพ (อังกฤษ)<textarea lang="en" value={binding.caption_en} maxLength={2000} onChange={e => setBinding({ ...binding, caption_en: e.target.value })} /></label>
-    <label>คำอธิบายไฟล์ (อังกฤษ)<textarea lang="en" value={binding.alt_en} maxLength={1000} onChange={e => setBinding({ ...binding, alt_en: e.target.value })} /></label>
+    <div className="form-field"><label htmlFor={englishCaption}>คำบรรยายภาพ (อังกฤษ)</label>
+      <InlineTranslateButton thaiText={binding.caption_th} englishText={binding.caption_en} fieldKey="asset.caption" maxLength={2000}
+        onTranslated={caption_en => setBinding({ ...binding, caption_en })} />
+      <textarea id={englishCaption} lang="en" value={binding.caption_en} maxLength={2000} onChange={e => setBinding({ ...binding, caption_en: e.target.value })} />
+    </div>
+    <div className="form-field"><label htmlFor={englishAlt}>คำอธิบายไฟล์ (อังกฤษ)</label>
+      <InlineTranslateButton thaiText={binding.alt} englishText={binding.alt_en} fieldKey="asset.alt_text" maxLength={1000}
+        onTranslated={alt_en => setBinding({ ...binding, alt_en })} />
+      <textarea id={englishAlt} lang="en" value={binding.alt_en} maxLength={1000} onChange={e => setBinding({ ...binding, alt_en: e.target.value })} />
+    </div>
   </div>;
 }
 export function CommercialMedia<T extends CommercialProject>({ project, item, role, disabled, onDirtyChange, onProjectChanged, roomTags = [] }: { roomTags?: { code: string; label: Localized }[]; project: T; item: CommercialType; role: LocalRole; disabled: boolean; onDirtyChange: (dirty: boolean) => void; onProjectChanged: (project: T) => void | Promise<void> }) {

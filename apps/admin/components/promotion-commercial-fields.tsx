@@ -49,6 +49,6 @@ export function PromotionCommercialFields<T extends CommercialPromotion>({ row, 
       {bannerProject && <p style={{ margin: "10px 0 0" }}><a className="button secondary" href={`/media?project=${encodeURIComponent(bannerProject)}&tab=upload&target_type=promotion&target_key=${row.id}&category=promotion_ad&usage=banner`}>อัปโหลดหรือเลือกแบนเนอร์โปรโมชัน</a></p>}
       <p className="field-help" style={{ marginBottom: 0 }}>ตรวจสอบสิทธิ์การใช้ภาพและยืนยันข้อมูลภาพก่อนแสดงแบนเนอร์ หากเปลี่ยนภาพ ต้องตรวจข้อมูลและข้อกฎหมายของร่างรุ่นใหม่ แบนเนอร์จะแสดงได้ถึงวันสิ้นสุดโปรโมชัน</p>
     </div>}
-    {catalog && <TranslationReviewPanel items={row.translations ?? []} fields={catalog.items} canEdit={canEdit} onChanged={reload} onEditingChange={onDirty} />}
+    {catalog && Boolean(row.translations?.length) && <details><summary>ตรวจและยืนยันคำแปลภาษาอังกฤษ</summary><TranslationReviewPanel items={row.translations ?? []} fields={catalog.items} canEdit={canEdit} onChanged={reload} onEditingChange={onDirty} /></details>}
   </section>;
 }

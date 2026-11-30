@@ -241,10 +241,11 @@ async function proxyRequest(request: NextRequest, context: { params: Promise<{ p
   const releaseStream = () => { if (streamTimer) clearTimeout(streamTimer); request.signal.removeEventListener("abort", cancelStream); };
   try {
     if (privateContent) authorityKey = await currentContentAuthority();
+    const apiTimeout = path === "v1/admin/content/translate-inline" ? 30_000 : path === "v1/me" ? 10_000 : 20_000;
     const upstream = await fetch(new URL(`${path}${request.nextUrl.search}`, `${base.origin}/`), {
       method, body, cache: "no-store", redirect: "error",
       headers,
-      signal: streamAbort ? AbortSignal.any([request.signal, streamAbort.signal]) : upload ? AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(path === "v1/me" ? 10_000 : 20_000),
+      signal: streamAbort ? AbortSignal.any([request.signal, streamAbort.signal]) : upload ? AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(apiTimeout),
     });
     if (hosted && (upstream.status === 401 || path === "v1/me" && upstream.status >= 500)) {
       releaseStream(); await upstream.body?.cancel().catch(() => {});

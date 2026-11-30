@@ -13,8 +13,8 @@ type BusinessContent = {
   scope_type: "business"; scope_id: string; sections: NarrativeSection[];
   contacts: Contact[]; translations: Translation[];
 };
-const tabs = ["narrative", "contacts", "english"] as const;
-type Tab = typeof tabs[number];
+const tabs = ["narrative", "contacts"] as const;
+type Tab = typeof tabs[number] | "english";
 
 export function BusinessWorkspace({ code, onEditingChange, onWorkflowChanged }: {
   code: string; onEditingChange?: (value: boolean) => void; onWorkflowChanged?: () => void;
@@ -27,7 +27,7 @@ export function BusinessWorkspace({ code, onEditingChange, onWorkflowChanged }: 
   const [loaded, setLoaded] = useState<{ identity: string; value: BusinessContent } | null>(null);
   const [error, setError] = useState(""), [retry, setRetry] = useState(0), [editing, setEditing] = useState(false);
   const location = useContentLocation(editing, false), selected = location.params.get("section");
-  const tab: Tab = tabs.includes(selected as Tab) ? selected as Tab : "narrative";
+  const tab: Tab = selected === "contacts" || selected === "english" ? selected : "narrative";
   const data = loaded?.identity === identity ? loaded.value : null;
   useEffect(() => { onEditingChange?.(editing); return () => onEditingChange?.(false); }, [editing, onEditingChange]);
   const read = useCallback(async () => {
@@ -56,6 +56,9 @@ export function BusinessWorkspace({ code, onEditingChange, onWorkflowChanged }: 
         {tab === "contacts" && <ContentContacts items={data.contacts} catalog={catalog} apiBase={`${base}/contacts`} canEdit={canEdit} onChanged={changed} onEditingChange={setEditing} />}
         {tab === "english" && <TranslationReviewPanel items={data.translations} fields={catalog.items} canEdit={canEdit} onChanged={changed} onEditingChange={setEditing} />}
       </div>
+      {tab !== "english" && <div className="content-actions">
+        <button type="button" className="button text-button" disabled={editing} onClick={() => location.navigate({ section: "english", field: null, item: null })}>ตรวจยืนยันคำแปลที่บันทึกแล้ว</button>
+      </div>}
     </>}
   </section>;
 }

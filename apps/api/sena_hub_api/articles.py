@@ -43,9 +43,15 @@ class ArticleContent(BaseModel):
     @classmethod
     def bounded_blocks(cls, value):
         # Traverse with a depth/node budget before JSON serialization can recurse.
-        render_blocks(value, {})
-        if len(json.dumps(value, ensure_ascii=False).encode()) > 200000:
-            raise ValueError('Article body is too large')
+        paired = 'th' in value or 'en' in value
+        if paired and set(value) != {'th', 'en'}:
+            raise ValueError('Both Thai and English article documents are required')
+        for doc in (value.values() if paired else (value,)):
+            if not isinstance(doc, dict) or doc.get('type') != 'doc':
+                raise ValueError('Invalid article document')
+            render_blocks(doc, {})
+            if len(json.dumps(doc, ensure_ascii=False).encode()) > 200000:
+                raise ValueError('Article body is too large')
         # SQL also validates the complete node grammar for direct callers.
         return value
 

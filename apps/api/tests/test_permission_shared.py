@@ -62,7 +62,8 @@ def test_every_api_route_has_exact_capability_or_shared_classification(permissio
     assert {key for key, value in SHARED_RULES.items() if value == 'content_writing'} == {('POST', '/v1/admin/content/writing-aid/{translation_id}/proposals'), ('GET', '/v1/admin/content/writing-aid/{translation_id}')}
     assert {key for key, value in SHARED_RULES.items() if value == 'content_registry'} == {('GET', '/v1/admin/content/fields')}
     assert {key for key, value in SHARED_RULES.items() if value == 'content_translation'} == {
-        ('POST', '/v1/admin/content/translations/{translation_id}/review'), ('POST', '/v1/admin/content/translations/{translation_id}/retry')}
+        ('POST', '/v1/admin/content/translations/{translation_id}/review'), ('POST', '/v1/admin/content/translations/{translation_id}/retry'),
+        ('POST', '/v1/admin/content/translate-inline')}
     for key in actual:
         assert route_class(*key) == ('capability' if key in CONTENT_RULES else SHARED_RULES[key])
     assert SHARED_RULES[('GET', '/v1/admin/accounts/content-scopes')] == 'accounts'

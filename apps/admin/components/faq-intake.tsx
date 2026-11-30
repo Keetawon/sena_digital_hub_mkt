@@ -9,11 +9,12 @@ import "./faq-intake.css";
 type Reference = { id: string; name: string; project_id?: string };
 export type IntakeReferences = { businesses?: Reference[]; projects: Reference[]; brands: Reference[]; groups: Reference[]; unit_types: Reference[] };
 type Status = { state: "open" | "held" | "question_proposed" | "decided"; decision?: string; hold_code?: string | null; faq_id?: string | null; question_key?: string | null; decided_at?: string };
-type Summary = { id: string; sort_key: number; revision: number; template: string; question: string; variant_count: number; answer_group_count: number; project_ids: string[]; brand_ids: string[]; holds: string[]; suggested_question_key: string | null; suggested_level: string; suggested_kind: string; suggestion_basis: string; status: Status };
+type Summary = { id: string; sort_key: number; revision: number; template: string; question: string; variant_count: number; answer_group_count: number; project_ids: string[]; brand_ids: string[]; holds: string[]; suggested_question_key: string | null; suggested_level: string; scope_ref?: string | null; suggested_kind: string; suggestion_basis: string; status: Status };
 type Listing = { items: Summary[]; next_after: number | null; filtered_total: number; counts: Record<"total" | "decided" | "held" | "question_proposed" | "open", number>; brands: { id: string; name: string; count: number }[]; generation: { generation_sha256: string; generated_at: string } | null };
 type Variant = { candidate_id: string; question: string; alt_questions: string[]; source_url: string | null; source_ref: string; source_kind: string; project_ids: string[]; programme_ids: string[]; holds: string[] };
 type AnswerGroup = { group_key: string; answer: string; candidate_ids: string[]; project_ids: string[]; brand_ids: string[] };
-type Detail = { id: string; revision: number; template: string; holds: string[]; variants: Variant[]; answer_groups: AnswerGroup[]; project_ids: string[]; status: Status;
+type Detail = { id: string; revision: number; template: string; holds: string[]; variants: Variant[]; answer_groups: AnswerGroup[]; project_ids: string[]; status: Status; scope_ref?: string | null; macro_key?: string | null;
+  superseded_by?: string | null; superseded_by_sort_key?: number | null; superseded_by_template?: string | null;
   suggestion: { question_key: string | null; level: string; kind: string; score: number | null; basis: string; question: { question_template: Locales; status: string } | null };
   projects: { id: string; name: string; closed: boolean }[]; brands: { rem_brand_id: string; public_brand_id: string | null; name: string }[];
   existing_faqs: { id: string; scope_type: string; scope_id: string; revision: number; state: string }[];
@@ -80,7 +81,7 @@ export function FaqIntake({ bank, references, onChanged, onEditingChange, onOpen
     if (!detail || !choice || pending) return;
     const changes: Record<string, unknown> = { candidate_ids: candidates, note: note.trim() || undefined };
     if (choice === "hold") changes.hold_code = holdCode;
-    if (choice === "propose_question") Object.assign(changes, { question_key: proposal.question_key, question: { topic: proposal.topic, default_level: proposal.default_level, question_template: { th: proposal.template }, answer_kind: proposal.answer_kind } });
+    if (choice === "propose_question") Object.assign(changes, { question_key: proposal.question_key, question: { topic: proposal.topic, default_level: proposal.default_level, question_template: { th: proposal.template }, answer_kind: proposal.answer_kind, ...(fixedScope?.type === "business" ? { owner_scope_id: fixedScope.id } : {}) } });
     if (choice === "create" && answer) {
       const question = bank.items.find(item => item.question_key === answer.question_key);
       Object.assign(changes, { faq_id: answer.append ? existing?.id : undefined, answer: { question_key: answer.question_key, scope_type: answer.scope_type, scope_id: answer.scope_id, answer_kind: question?.answer_kind ?? "text",
@@ -96,6 +97,12 @@ export function FaqIntake({ bank, references, onChanged, onEditingChange, onOpen
   }
   function scopeOptions(kind: string): Reference[] {
     return kind === "corporate" ? [{ id: "sena", name: "SENA" }] : kind === "business" ? references.businesses ?? [] : kind === "brand" ? references.brands : kind === "project" ? references.projects : kind === "project_group" ? references.groups : kind === "unit_type" ? references.unit_types : ["LIVNEX", "LIVNEX_GOLD", "RENTNEX", "RENTNEX_BENEFIT", "RENTNEX_INVEST"].map(id => ({ id, name: id }));
+  }
+  // A cluster filed under one owner (a business, brand or group) is offered on that owner's tab only.
+  function ownerLabel(level: string, scopeRef?: string | null): string {
+    if (!scopeRef) return "";
+    const owner = scopeOptions(level).find(item => item.id === scopeRef);
+    return ` · ${owner?.name ?? scopeRef}`;
   }
   const counts = listing?.counts;
   const canSubmit = choice === "create" ? Boolean(answer?.question_key && answer.scope_id && answer.question.trim() && answer.short_answer.trim() && answer.short_answer.length <= 300 && (answer.scope_type === "corporate" || answer.applies_to_project_ids.length) && !unchanged && (!existing || answer.append))
@@ -121,7 +128,7 @@ export function FaqIntake({ bank, references, onChanged, onEditingChange, onOpen
         <div className="content-card-list">{listing.items.map(item => <article className="content-card" key={item.id}>
           <h3>{item.question || item.template}</h3>
           <p className="content-state">{stateLabels[item.status.state]}{item.status.decision ? ` · ${decisionLabels[item.status.decision]}` : ""} · {item.variant_count} คำถาม · {item.answer_group_count} กลุ่มคำตอบ</p>
-          <p>แนะนำ: {scopeLabels[item.suggested_level]} · {kindLabels[item.suggested_kind]}{item.suggested_question_key ? ` · ${bank.items.find(q => q.question_key === item.suggested_question_key)?.question_template.th ?? item.suggested_question_key}` : " · ยังไม่ตรงคำถามมาตรฐาน"}</p>
+          <p>แนะนำ: {scopeLabels[item.suggested_level]}{ownerLabel(item.suggested_level, item.scope_ref)} · {kindLabels[item.suggested_kind]}{item.suggested_question_key ? ` · ${bank.items.find(q => q.question_key === item.suggested_question_key)?.question_template.th ?? item.suggested_question_key}` : " · ยังไม่ตรงคำถามมาตรฐาน"}</p>
           <p>โครงการ: {item.project_ids.slice(0, 6).map(id => projectName.get(id) ?? id).join(", ") || "ระดับองค์กรหรือโครงการบริการ"}{item.project_ids.length > 6 ? ` และอีก ${item.project_ids.length - 6}` : ""}</p>
           {item.holds.length > 0 && <ul className="intake-holds" aria-label="เงื่อนไขของกลุ่มนี้">{item.holds.map(h => <li key={h}>{holdLabels[h] ?? h}</li>)}</ul>}
           <button className="button secondary" onClick={() => { setSelected(item.id); setNotice(""); }}>เปิดกลุ่ม {item.sort_key}</button>
@@ -130,10 +137,11 @@ export function FaqIntake({ bank, references, onChanged, onEditingChange, onOpen
       </>}
     </> : !detail ? !error && <p role="status">กำลังโหลดกลุ่มคำถาม…</p> : <div className="intake-detail">
       <p className="content-state">{stateLabels[detail.status.state]}{detail.status.decision ? ` · ${decisionLabels[detail.status.decision]}` : ""}</p>
+      {detail.superseded_by && <p className="inline-warning" role="status">กลุ่มนี้เป็นคำถามซ้ำและรวมเข้ากับกลุ่มที่ {detail.superseded_by_sort_key} ({detail.superseded_by_template}) แล้ว ตัดสินใจที่กลุ่มที่เหลือเพียงกลุ่มเดียว{!fixedScope && <button className="button secondary" onClick={() => { setSelected(detail.superseded_by!); setNotice(""); }}>เปิดกลุ่มที่เหลือ</button>}</p>}
       {detail.holds.length > 0 && <ul className="intake-holds" aria-label="เงื่อนไขของกลุ่มนี้">{detail.holds.map(h => <li key={h}>{holdLabels[h] ?? h}</li>)}</ul>}
       {detail.status.faq_id && <p><button className="button secondary" onClick={() => onOpenFaq(detail.status.faq_id!)}>เปิดร่างคำตอบที่สร้าง</button></p>}
       <h3>ข้อเสนอของระบบ</h3>
-      <p>{detail.suggestion.question ? `คำถามมาตรฐาน: ${detail.suggestion.question.question_template.th}${detail.suggestion.question.status === "approved" ? "" : " (ยังไม่อนุมัติ)"}` : "ยังไม่ตรงคำถามมาตรฐาน พิจารณาเสนอคำถามใหม่"} · ระดับ {scopeLabels[detail.suggestion.level]} · {kindLabels[detail.suggestion.kind]}</p>
+      <p>{detail.suggestion.question ? `คำถามมาตรฐาน: ${detail.suggestion.question.question_template.th}${detail.suggestion.question.status === "approved" ? "" : " (ยังไม่อนุมัติ)"}` : "ยังไม่ตรงคำถามมาตรฐาน พิจารณาเสนอคำถามใหม่"} · ระดับ {scopeLabels[detail.suggestion.level]}{ownerLabel(detail.suggestion.level, detail.scope_ref)} · {kindLabels[detail.suggestion.kind]}</p>
       <h3>คำถามในกลุ่ม ({detail.variants.length})</h3>
       <ul className="intake-variants">{detail.variants.map(v => <li key={v.candidate_id}><p>{v.question}</p><p className="field-help">{sourceLabels[v.source_kind] ?? v.source_kind} · {v.project_ids.map(id => projectName.get(id) ?? id).join(", ") || v.programme_ids.join(", ") || "ไม่ระบุโครงการ"} · {v.source_url ? <a href={v.source_url} target="_blank" rel="noreferrer noopener">หน้าต้นทาง</a> : v.source_ref}</p></li>)}</ul>
       <h3>กลุ่มคำตอบ ({detail.answer_groups.length})</h3>
@@ -142,7 +150,7 @@ export function FaqIntake({ bank, references, onChanged, onEditingChange, onOpen
         <p className="field-help">ใช้กับ: {g.project_ids.map(id => { const p = detail.projects.find(x => x.id === id); return `${p?.name ?? id} (${id})${p?.closed ? " · ปิดโครงการ" : ""}`; }).join(", ") || "ไม่ระบุโครงการ"} · {g.candidate_ids.length} รายการ</p>
         {canEdit && detail.status.state !== "decided" && !choice && !detail.holds.some(h => blocking.includes(h)) && <button className="button secondary" onClick={() => start("create", g)}>ใช้คำตอบกลุ่ม {n + 1} เป็นต้นร่าง</button>}
       </article>)}</div>
-      {canEdit && detail.status.state !== "decided" && !choice && <div className="content-actions">{(Object.keys(choiceLabels) as Choice[]).filter(c => c !== "create" || !detail.holds.some(h => blocking.includes(h))).map(c => <button key={c} className={c === "create" ? "button primary" : "button secondary"} onClick={() => start(c)}>{choiceLabels[c]}</button>)}</div>}
+      {canEdit && detail.status.state !== "decided" && !detail.superseded_by && !choice && <div className="content-actions">{(Object.keys(choiceLabels) as Choice[]).filter(c => c !== "create" || !detail.holds.some(h => blocking.includes(h))).map(c => <button key={c} className={c === "create" ? "button primary" : "button secondary"} onClick={() => start(c)}>{choiceLabels[c]}</button>)}</div>}
       {detail.holds.some(h => blocking.includes(h)) && detail.status.state !== "decided" && <p className="inline-warning">กลุ่มนี้มีเงื่อนไขที่ต้องแก้ก่อน ใช้ได้เพียงพักไว้หรือไม่ใช้</p>}
       {choice && <form className="intake-decision" onSubmit={event => { event.preventDefault(); void decide(); }}><h3>{choiceLabels[choice]}</h3><fieldset disabled={pending}>
         <fieldset className="content-checks"><legend>คำถามเดิมที่ใช้ในการตัดสินใจ</legend>{detail.variants.map(v => <label key={v.candidate_id}><input type="checkbox" disabled={fixedScope?.type === "project" && !v.project_ids.includes(fixedScope.id)} checked={candidates.includes(v.candidate_id)} onChange={e => setCandidates(e.target.checked ? [...candidates, v.candidate_id] : candidates.filter(id => id !== v.candidate_id))} />{v.question}</label>)}</fieldset>

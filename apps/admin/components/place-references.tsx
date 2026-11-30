@@ -19,7 +19,7 @@ function DefinitionEditor({ value, onChange }: { value: Record<string, MetricDef
   const [newKey, setNewKey] = useState("");
   function update(key: string, changes: Partial<MetricDef>) { onChange({ ...value, [key]: { ...value[key], ...changes } }); }
   return <fieldset><legend>นิยามตัวชี้วัด</legend>{Object.entries(value).map(([key, def]) => <article className="content-card" key={key}><h4>{key}</h4>
-    <BilingualInput id={`definition-${key}`} label="ชื่อตัวชี้วัด" value={def.label} onChange={label => update(key, { label })} rows={1} translationHint={false} />
+    <BilingualInput id={`definition-${key}`} label="ชื่อตัวชี้วัด" value={def.label} onChange={label => update(key, { label })} rows={1} />
     <label className="content-input">ชนิดค่า<select value={def.type} onChange={e => { const type = e.target.value as MetricDef['type'];const next: MetricDef = { type, label: def.label, required: def.required ?? false };if (type === "enum") next.options = [];onChange({ ...value, [key]: next }); }}><option value="number">จำนวน</option><option value="integer">จำนวนเต็ม</option><option value="text">ข้อความสองภาษา</option><option value="enum">รายการให้เลือก</option></select></label>
     {(def.type === "number" || def.type === "integer") && <><label className="content-input">หน่วย<input value={def.unit ?? ""} maxLength={50} onChange={e => update(key, { unit: e.target.value })} /></label><div className="content-two-columns">{(["min", "max"] as const).map(bound => <label className="content-input" key={bound}>{bound === "min" ? "ค่าต่ำสุด" : "ค่าสูงสุด"}<input type="number" step="any" value={def[bound] ?? ""} onChange={e => { const next = { ...def };if (e.target.value === "") delete next[bound];else next[bound] = Number(e.target.value);onChange({ ...value, [key]: next }); }} /></label>)}</div></>}
     {def.type === "enum" && <label className="content-input">ตัวเลือก (หนึ่งค่าต่อบรรทัด)<textarea value={(def.options ?? []).join("\n")} onChange={e => update(key, { options: e.target.value.split("\n") })} /></label>}
@@ -61,16 +61,16 @@ export function PlaceReferences({ references, group, fields, canApprove, onChang
     {draft && props && <form onSubmit={e => { e.preventDefault();void save(); }}><fieldset disabled={busy || !canApprove}>
       <AmenityField entity={entity} name="code" fields={fields} label="รหัสอ้างอิง"><input id={`c4-${entity}-code`} value={draft.code ?? ""} required pattern="[A-Za-z0-9_\-]{1,80}" maxLength={80} readOnly={draft.revision > 0} onChange={e => change("code", e.target.value)} /></AmenityField>
       {kind === "facilities" ? <>
-        <BilingualInput id="c4-taxonomy-label" field={fields.find(f => f.field_key === 'facility_taxonomy.label')} value={{ th: stringValue(draft, 'name_th'), en: stringValue(draft, 'name_en') }} rows={1} onChange={v => { change('name_th', v.th ?? '');change('name_en', v.en ?? ''); }} translationHint={false} />
+        <BilingualInput id="c4-taxonomy-label" field={fields.find(f => f.field_key === 'facility_taxonomy.label')} value={{ th: stringValue(draft, 'name_th'), en: stringValue(draft, 'name_en') }} rows={1} onChange={v => { change('name_th', v.th ?? '');change('name_en', v.en ?? ''); }} />
         <AmenitySelect {...props} name="group_code" choices={facilityGroups} required />
         <AmenitySelect {...props} name="icon_code" choices={facilityIcons} required />
         <AmenityNumber {...props} name="sort_order" step="1" required /><label><input type="checkbox" checked={draft.required_in_intake === true} onChange={e => change('required_in_intake', e.target.checked)} />ต้องตอบสถานะในแบบเก็บข้อมูล</label>
       </> : kind === "features" ? <>
-        <AmenityText {...props} name="label" manual /><AmenityText {...props} name="explanation" manual />
+        <AmenityText {...props} name="label" /><AmenityText {...props} name="explanation" />
         <AmenitySelect {...props} name="category" choices={{ health: "สุขภาพ", sustainability: "ความยั่งยืน", smart: "เทคโนโลยีอัจฉริยะ", security: "ความปลอดภัย", service: "บริการ", partnership: "พันธมิตร" }} required />
         <DefinitionEditor value={(draft.metric_defs ?? {}) as Record<string, MetricDef>} onChange={v => change('metric_defs', v)} />
       </> : <>
-        <AmenityText {...props} name="name" manual />
+        <AmenityText {...props} name="name" />
         {kind === "rail_stations" && <AmenitySelect {...props} name="line_code" choices={Object.fromEntries(references.rail_lines.map(r => [r.code!, localized(r, 'name').th ?? r.code!]))} required />}
         {kind === "expressway_ramps" && <AmenitySelect {...props} name="expressway_code" choices={Object.fromEntries(references.expressways.map(r => [r.code!, localized(r, 'name').th ?? r.code!]))} required />}
         {['rail_stations', 'expressway_ramps'].includes(kind) && <div className="content-two-columns"><AmenityNumber {...props} name="latitude" min={5} max={21} /><AmenityNumber {...props} name="longitude" min={97} max={106} /></div>}

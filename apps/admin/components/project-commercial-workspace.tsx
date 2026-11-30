@@ -121,7 +121,8 @@ export function ProjectCommercialWorkspace({ projectId, fields, onEditingChange,
       {editing && <form ref={form} inert={workflowBusy} onSubmit={event => { event.preventDefault(); void save(); }}><h3>{editing.id ? "แก้ไข" : "เพิ่ม"}{group.title}</h3><fieldset disabled={busy || !canEdit}>
         {specs.map(spec => {
           const field = label(spec), id = `commercial-${spec.key}`, value = editing.values[spec.key];
-          if (spec.type === "locale") return <BilingualInput key={spec.key} id={id} field={field} value={(value ?? {}) as Locales} onChange={value => change(spec.key, value)} rows={2} maxLength={4000} />;
+          if (spec.type === "locale") return <BilingualInput key={spec.key} id={id} field={field} fieldKey={`${group.entity}.${spec.key}`}
+            value={(value ?? {}) as Locales} onChange={value => change(spec.key, value)} rows={2} maxLength={4000} canEdit={canEdit} disabled={busy || workflowBusy} />;
           return <div className="content-input" key={spec.key}><ContentLabel htmlFor={id} field={field} />
             {spec.type === "asset" ? <><select id={id} value={String(value ?? "")} onChange={event => change(spec.key, event.target.value || null)}><option value="">ยังไม่แนบเอกสาร</option>{data.legal_documents.map(item => <option key={item.id} value={item.id}>{item.filename}</option>)}</select><label>อัปโหลดเอกสาร Legal ส่วนตัว<input type="file" accept="application/pdf,image/png,image/jpeg,image/webp" onChange={event => void upload(event.target.files?.[0])} /></label></>
               : spec.options ? <select id={id} value={String(value ?? "")} onChange={event => change(spec.key, event.target.value || null)}><option value="">ยังไม่ทราบ</option>{Object.entries(spec.options).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select>
@@ -132,7 +133,7 @@ export function ProjectCommercialWorkspace({ projectId, fields, onEditingChange,
           </div>;
         })}
         <ExposureInput value={editing.values.ai_exposure as Exposure} onChange={value => change("ai_exposure", value)} />
-        <p className="field-help">คำแปลข้อมูลกฎหมายและเงื่อนไขขายต้องกรอกและตรวจเอง ไม่ส่งให้ AI</p>
+        {(kind === "disclosures" || kind === "sales-terms") && <p className="field-help">ตรวจคำแปลให้ตรงกับเอกสารและเงื่อนไขที่อนุมัติก่อนส่งตรวจ</p>}
         <div className="content-actions"><button type="button" className="button secondary" onClick={() => setEditing(null)}>ยกเลิก</button><button className="button primary">บันทึกร่าง</button></div>
       </fieldset>{!canEdit && <button type="button" className="button secondary" onClick={() => setEditing(null)}>ปิดแบบฟอร์ม</button>}</form>}
       {editing?.id && <ContentWorkflow target={{ kind: ({ disclosures: "disclosure", "sales-terms": "sales_term", programmes: "programme", construction: "progress" } as const)[kind], identity: { id: editing.id } }} label={group.title} revision={editing.stamp} disabled={busy || translationEditing || workflowOwners.size > 0 && !workflowOwners.has("record:" + editing.id)} draft={{ dirty: true, valid: canEdit, sourceStamp: { updated_at: editing.stamp }, getChanges: draftChanges }} onEditingChange={value => workflowEditing("record:" + editing.id, value)} onChanged={async () => { await reload(); setEditing(null); }} onReload={async () => { await reload(); setEditing(null); }} />}
@@ -143,7 +144,10 @@ export function ProjectCommercialWorkspace({ projectId, fields, onEditingChange,
           {canApprove && item.state === "approved" && <button className="button secondary" disabled={busy || workflowBusy || translationEditing} onClick={() => void act(() => request(`${base}/${kind}/${item.id}/review`, "POST", { updated_at: data.project.updated_at, decision: "withdraw" }), "ถอนฉบับแล้ว")}>ถอนการอนุมัติ</button>}
         </div><ContentWorkflow target={{ kind: ({ disclosures: "disclosure", "sales-terms": "sales_term", programmes: "programme", construction: "progress" } as const)[kind], identity: { id: item.id } }} label={group.title} revision={`${item.revision}:${data.project.updated_at}`} submitDisabled={!item.readiness.ready} disabled={busy || translationEditing || workflowOwners.size > 0 && !workflowOwners.has("record:" + item.id)} onEditingChange={value => workflowEditing("record:" + item.id, value)} onChanged={reload} onReload={reload} /><details><summary>ประวัติฉบับที่ส่งตรวจ</summary>{!item.history.length ? <p>ยังไม่เคยส่งตรวจ</p> : item.history.map(version => <section key={version.id}><h4>ฉบับ {version.revision} · {stateLabels[version.state]}</h4><dl className="commercial-record-values">{specs.map(spec => <div key={spec.key}><dt>{label(spec)?.label.th}</dt><dd>{spec.type === "asset" ? version.payload[spec.key] ? <a href={`/api/hub/v1/admin/assets/${version.payload[spec.key]}/file`}>{label(spec)?.label.th}</a> : "?" : valueText(version.payload[spec.key], spec)}</dd></div>)}</dl></section>)}</details>
       </article>)}
-      {!editing && <TranslationReviewPanel items={data.translations.filter(item => item.owner_type === group.entity)} fields={fields} canEdit={canEdit && !busy && !workflowBusy} onChanged={reload} onEditingChange={setTranslationEditing} />}
+      {!editing && data.translations.some(item => item.owner_type === group.entity) && <details key={kind}>
+        <summary>ตรวจยืนยันคำแปลที่บันทึกแล้วสำหรับ{group.title}</summary>
+        <TranslationReviewPanel items={data.translations.filter(item => item.owner_type === group.entity)} fields={fields} canEdit={canEdit && !busy && !workflowBusy} onChanged={reload} onEditingChange={setTranslationEditing} />
+      </details>}
     </>}
   </section>;
 }

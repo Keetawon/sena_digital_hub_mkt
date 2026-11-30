@@ -118,12 +118,12 @@ export function ProjectAmenities({ projectId, tab, fields, onChanged, onEditingC
             <AmenitySelect {...props} name="status" choices={presence} required /><AmenityText {...props} name="detail" />
             <FeatureMetrics row={row} definition={data.references.features.find(f => f.code === row.feature_code)} change={change} />
             <AmenitySelect {...props} name="commercial_type_id" choices={Object.fromEntries(data.unit_types.map(t => [t.id, t.name.th ?? t.id]))} />
-            <AmenityText {...props} name="source_note" manual />
+            <AmenityText {...props} name="source_note" />
           </>}
           {editing.kind === "solar" && <><p className="read-only-note">กรอกสถานการณ์ที่มีแหล่งอ้างอิง ระบบไม่คำนวณค่าไฟหรือผลประหยัด ข้อมูลนี้ไม่ส่งไป AI</p>
             <div className="content-two-columns"><AmenityNumber {...props} name="system_kw" min={0.001} required /><AmenityNumber {...props} name="battery_kwh" /></div>
-            <AmenityText {...props} name="usage_profile" manual /><div className="content-two-columns"><AmenityNumber {...props} name="bill_before" required /><AmenityNumber {...props} name="bill_after" required /></div>
-            <AmenityNumber {...props} name="saving_pct" max={100} required /><AmenityText {...props} name="assumptions" manual /><AmenityText {...props} name="source_note" manual /><AmenityDate {...props} name="as_of" required />
+            <AmenityText {...props} name="usage_profile" /><div className="content-two-columns"><AmenityNumber {...props} name="bill_before" required /><AmenityNumber {...props} name="bill_after" required /></div>
+            <AmenityNumber {...props} name="saving_pct" max={100} required /><AmenityText {...props} name="assumptions" /><AmenityText {...props} name="source_note" /><AmenityDate {...props} name="as_of" required />
           </>}
           {editing.kind === "places" && <>
             <AmenitySelect {...props} name="category" choices={placeCategories} required />

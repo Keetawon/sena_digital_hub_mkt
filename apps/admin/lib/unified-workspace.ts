@@ -145,6 +145,12 @@ export const workspaceText = {
   "tree_empty": "ยังไม่มีรายการให้แสดง",
   "fact_unavailable": "ยังไม่มีข้อมูลนี้",
   "faq_empty": "ยังไม่มีคำถามให้แสดง",
+  "faq_scope_own": "คำถามของระดับนี้",
+  "faq_scope_inherited": "คำตอบที่สืบทอดมาจากระดับที่สูงกว่า",
+  "faq_scope_inherited_hint": "คำตอบเหล่านี้มาจากระดับที่สูงกว่า แก้ได้ที่ต้นทาง หรือเขียนเฉพาะหน้านี้เพื่อใช้แทน",
+  "faq_scope_inherited_only": "ยังไม่มีคำถามระดับ{level}ของหน้านี้ในขณะนี้ คำตอบด้านล่างสืบทอดมาจากระดับที่สูงกว่า",
+  "faq_scope_empty_group": "ยังไม่มีคำถามระดับกลุ่มโครงการในขณะนี้ — กด \"เพิ่มคำตอบ FAQ\" เพื่อเลือกคำถามมาตรฐานที่ใช้ร่วมกันทุกเฟสในกลุ่มนี้ หรือเสนอคำถามใหม่ที่คลังคำถามมาตรฐาน",
+  "faq_scope_empty_level": "ยังไม่มีคำถามระดับ{level}ในขณะนี้ — กด \"เพิ่มคำตอบ FAQ\" เพื่อเริ่มตอบคำถามที่ระดับนี้",
   "faq_question_pending": "รออนุมัติคำถาม",
   "faq_question_pending_explanation": "คำถามมาตรฐานนี้ยังรออนุมัติ จึงยังสร้างคำตอบไม่ได้ เปิดคำถามมาตรฐานเพื่อดำเนินการตามขั้นตอนอนุมัติ",
   "activity_log_empty": "ยังไม่มีรายการในบันทึกการใช้งาน",
@@ -185,6 +191,17 @@ export const workspaceText = {
   "load_error": "โหลดข้อมูลไม่สำเร็จ กรุณาลองใหม่"
 } as const;
 export const workspaceTabs = ["overview", "data", "unit-types", "promotions", "media", "faq", "history"] as const;
+// What each FAQ tab owns (docs/47 §4.4). A tab lists its own level's questions and
+// only inherits an ancestor's answer once that answer exists.
+export const faqScopeOwnership: Record<string, string> = {
+  corporate: "คำตอบเดียวที่ใช้ร่วมกันทั่วทั้งบริษัท",
+  business: "เฉพาะหน่วยธุรกิจนี้ ไม่แสดงบนแบรนด์ กลุ่มโครงการ หรือโครงการอื่น",
+  brand: "การวางตำแหน่งและจุดเด่นระดับแบรนด์",
+  programme: "เงื่อนไขโครงการบริการที่ตอบครั้งเดียวและใช้ร่วมกันทุกโครงการ",
+  project_group: "คำถามที่ใช้ร่วมกันทุกเฟสในกลุ่มนี้",
+  project: "คำตอบเฉพาะโครงการหรือเฟสนี้",
+  unit_type: "คำตอบเฉพาะแบบห้องหรือแบบบ้านนี้",
+};
 export type WorkspaceTab = (typeof workspaceTabs)[number];
 export type WorkspaceLevel = "corporate" | "business" | "brand" | "project" | "programme" | "project_group" | "unit_type";
 export type LocalizedName = { th?: string; en?: string };

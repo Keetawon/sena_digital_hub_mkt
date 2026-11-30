@@ -154,6 +154,7 @@ for (const kind of ["question", "glossary"] as const) test(kind + " keeps Add lo
 test("English retry holds the parent workflow and Add until its source reload finishes", async ({ page }) => {
   const value = await mock(page), retry = value.holdRetry();
   await visit(page, "/settings?section=bank");
+  await page.getByText("ตรวจและยืนยันคำแปลภาษาอังกฤษ", { exact: true }).click();
   const row = page.locator(".content-card").filter({ hasText: "Synthetic English source" });
   await expect(row.getByRole("button").first()).toBeEnabled();
   const reload = value.holdRead("faq/questions");

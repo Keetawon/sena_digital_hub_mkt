@@ -26,6 +26,10 @@ with created as (
 insert into hub.faq_questions(question_key,topic,default_level,question_template,answer_kind,is_core,show_on_project_pages,web_sort,status)
 select 'ux101_q_'||lpad(n::text,2,'0'),'design','project',jsonb_build_object('th','{project} synthetic question '||n),
  'text',n<=40,true,n,'approved' from generate_series(1,64) n;
+-- Corporate clusters suggest corporate-level questions: a tab lists only the level it owns.
+insert into hub.faq_questions(question_key,topic,default_level,question_template,answer_kind,is_core,show_on_project_pages,web_sort,status)
+select 'ux101_c_'||lpad(n::text,2,'0'),'design','corporate',jsonb_build_object('th','Synthetic corporate question '||n),
+ 'text',true,false,n,'approved' from generate_series(1,64) n;
 select hub.save_faq(null,0,jsonb_build_object('question_key','ux101_q_'||lpad(n::text,2,'0'),
  'scope_type',case when n%2=0 then 'corporate' else 'project' end,'scope_id',case when n%2=0 then 'sena' else 'UX101-P' end,
  'question',jsonb_build_object('th','Synthetic question '||n),'short_answer',jsonb_build_object('th','Synthetic answer '||n),
@@ -131,7 +135,7 @@ insert into staging.faq_clusters(cluster_key,generation_sha256,algorithm,sort_ke
  variants,answer_groups,project_ids,suggested_question_key,suggested_level,suggested_kind,suggestion_basis)
 select encode(sha256(convert_to(c.source_key,'UTF8')),'hex'),c.batch_sha256,'ux101',n,'Synthetic cluster '||n,array[c.id],
  jsonb_build_array(c.evidence),'[]',c.project_ids,
- case when n%11<>0 then 'ux101_q_'||lpad((1+n%64)::text,2,'0') end,
+ case when n%11<>0 then (case when n%2=0 then 'ux101_c_' else 'ux101_q_' end)||lpad((1+n%64)::text,2,'0') end,
  case when n%2=0 then 'corporate' else 'project' end,'text','heuristic'
 from generate_series(1,426) n join staging.knowledge_candidates c on c.source_key='ux101-'||n and c.batch_sha256=repeat('01',32);
 insert into hub.faq_intake_decisions(cluster_id,cluster_revision,decision,candidate_ids,hold_code,note,decided_by)

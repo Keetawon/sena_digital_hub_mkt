@@ -112,6 +112,38 @@ def test_article_translation_only_marketing_text_and_superseded_jobs(permission_
     run(check())
 
 
+def test_article_inline_english_preserves_structure_and_legacy_saves(permission_accounts):
+    client, _ = permission_accounts
+    project = client.get('/v1/admin/projects', headers=h('viewer')).json()['data'][0]['public_project_id']
+    card = {'type': 'projectCard', 'attrs': {'project_id': project}}
+
+    def document(text):
+        leaf = {'type': 'text', 'text': text, 'marks': [{'type': 'bold'}]}
+        heading = {'type': 'heading', 'attrs': {'level': 2}, 'content': [leaf]}
+        return {'type': 'doc', 'content': [heading, card]}
+
+    blocks = {'th': document('บ้าน'), 'en': document('Home')}
+    body = content(blocks=blocks)
+    created = client.post('/v1/admin/articles', headers=h('editor'), json=body)
+    assert created.status_code == 200, created.text
+    path = '/v1/admin/articles/' + created.json()['data']['id']
+    snapshot = client.get(path, headers=h('viewer')).json()['data']
+    assert snapshot['version']['blocks'] == blocks
+    assert any(row['field_key'] == 'article.blocks' and row['entered_en'] == 'Home' for row in snapshot['translations'])
+
+    for changed in (
+        document('Home') | {'content': [paragraph('Home'), card]},
+        document('Home') | {'content': [document('Home')['content'][0]]},
+    ):
+        update = {**body, 'blocks': {**blocks, 'en': changed}}
+        response = client.put(path, headers=h('editor'), json={'expected_revision': snapshot['revision'], 'content': update})
+        assert response.status_code == 422, response.text
+    prior_client = {**body, 'blocks': blocks['th']}
+    saved = client.put(path, headers=h('editor'), json={'expected_revision': snapshot['revision'], 'content': prior_client})
+    assert saved.status_code == 200, saved.text
+    assert client.get(path, headers=h('viewer')).json()['data']['version']['blocks'] == blocks
+
+
 def test_article_references_and_preview_recheck_source_and_knowledge_permissions(permission_accounts):
     client, ids = permission_accounts
     project = client.get('/v1/admin/projects', headers=h('viewer')).json()['data'][0]['public_project_id']

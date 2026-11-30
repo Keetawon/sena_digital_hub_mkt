@@ -147,6 +147,18 @@ for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark'] as 
   await page.screenshot({ path: `artifacts/unified-workspace/polish-p1/after/clearance-home-enabled-${width}-${colorScheme}.png` });
 });
 
+test('home project cards lead with (รหัสโครงการ) instead of a separate muted code chip', async ({ page }) => {
+  await enter(page);
+  const project = { ...home.projects[0], ref: 'PROJECT-TITLE', rem_project_id: ' 0011 ', name: { th: 'โครงการนำหน้าด้วยรหัส' }, href: '/website/project/PROJECT-TITLE?tab=data' };
+  await page.route('**/api/hub/v1/admin/content/home?*', route => route.fulfill({ json: { data: { ...home, projects: [project], project_total: 1 } } }));
+  await page.goto('/home');
+  const card = page.locator('.workspace-project-card');
+  await expect(card.locator('h3')).toHaveText('(0011) โครงการนำหน้าด้วยรหัส');
+  await expect(card.locator('h3 .project-code-prefix')).toHaveText('(0011)');
+  await expect(card.locator('.workspace-code-chip')).toHaveCount(0);
+  await expect(card.getByRole('link', { name: '(0011) โครงการนำหน้าด้วยรหัส', exact: true })).toHaveAttribute('href', project.href);
+});
+
 test('home pages projects and tasks together while retaining filters and scope summaries', async ({ page }) => {
   await enter(page);
   const projects = Array.from({ length: home.limit + 2 }, (_, index) => ({

@@ -107,6 +107,9 @@ test(`admin registers a brand, editors prepare logos and publisher versions stay
     await expect(page.locator('h1')).toHaveCount(1);
     await expect(page.locator('.entity-embedded-brand .brand-legacy-content-link')).toHaveCount(0);
     await expect(page.locator('[data-brand-section="projects"]')).toContainText(data.projectId);
+    // The brand project list leads each item with (รหัสโครงการ) instead of a muted "REM ..." suffix.
+    await expect(page.locator('[data-brand-section="projects"] .brand-project-list .project-code-prefix').first()).toHaveText(`(${data.projectId})`);
+    await expect(page.locator('[data-brand-section="projects"]')).not.toContainText(`REM ${data.projectId}`);
     const tagline = page.locator('[data-workspace-field="section.brand_tagline"]');
     await expect(tagline.getByLabel('เนื้อหาภาษาไทย',{exact:true})).toHaveAttribute('maxlength','300');
     await expect(tagline.getByLabel('เนื้อหาภาษาอังกฤษ (English)',{exact:true})).toHaveAttribute('maxlength','300');

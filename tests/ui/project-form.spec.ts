@@ -74,7 +74,7 @@ async function openFixture(page: Page, gold = true, extra: Record<string, unknow
 }
 
 test('website source stays separate from approval and dirty website text survives a stale save', async ({ page }) => {
-  const project = await openFixture(page, true, { website_content: { th: 'เนื้อหาจากเว็บไซต์สำหรับทดสอบ', en: 'Preserved English' },
+  const project = await openFixture(page, true, { website_content: { th: 'เนื้อหาจากเว็บไซต์สำหรับทดสอบ', en: 'Preserved English', zh: '保留内容' },
     website_sources: [{ url: 'https://www.sena.co.th/project/synthetic', fetched_at: '2026-10-15T00:00:00Z' }] });
   await openWorkspaceTab(page, 'supplementary');
   await expect(page.getByText('ดึงจากเว็บไซต์สาธารณะ SENA', { exact: true })).toBeVisible();
@@ -82,6 +82,14 @@ test('website source stays separate from approval and dirty website text survive
   const field = page.getByLabel('เนื้อหาจากเว็บไซต์ (อ้างอิงภายใน)', { exact: true });
   await expect(field).toHaveValue('เนื้อหาจากเว็บไซต์สำหรับทดสอบ');
   await field.fill('ข้อความที่เจ้าของกำลังแก้ไข');
+  const english = page.getByLabel('เนื้อหาจากเว็บไซต์ (ภาษาอังกฤษ)', { exact: true });
+  await expect(english).toHaveValue('Preserved English');
+  await page.route('**/api/hub/v1/admin/content/translate-inline', route => {
+    expect(route.request().postDataJSON()).toEqual({ field_key: 'project.website_content', text_th: 'ข้อความที่เจ้าของกำลังแก้ไข', max_length: 12000 });
+    return route.fulfill({ json: { data: { english: 'Draft internal reference' } } });
+  });
+  await english.locator('..').getByRole('button', { name: 'แปลเป็นภาษาอังกฤษ', exact: true }).click();
+  await expect(english).toHaveValue('Draft internal reference');
   let stale = true;
   await page.route('**/api/hub/v1/admin/projects/form-test', async route => {
     if (route.request().method() !== 'PATCH') return route.fallback();
@@ -90,11 +98,12 @@ test('website source stays separate from approval and dirty website text survive
   });
   await page.getByRole('button', { name: 'บันทึกข้อมูลร่าง', exact: true }).click();
   await expect(field).toHaveValue('ข้อความที่เจ้าของกำลังแก้ไข');
+  await expect(english).toHaveValue('Draft internal reference');
   await expect(page.getByText('ข้อมูลเปลี่ยนแปลงแล้ว กรุณาตรวจข้อมูลล่าสุด', { exact: true })).toBeVisible();
   stale = false;
   await page.getByRole('button', { name: 'บันทึกข้อมูลร่าง', exact: true }).click();
   await expect(page.getByText('บันทึกข้อมูลร่างแล้ว ข้อมูลที่เผยแพร่ยังคงเป็นเวอร์ชันเดิม', { exact: true })).toBeVisible();
-  expect((project as unknown as { website_content: unknown }).website_content).toEqual({ th: 'ข้อความที่เจ้าของกำลังแก้ไข', en: 'Preserved English' });
+  expect((project as unknown as { website_content: unknown }).website_content).toEqual({ th: 'ข้อความที่เจ้าของกำลังแก้ไข', en: 'Draft internal reference', zh: '保留内容' });
   expect(project.public_name.th).toBe('ชื่อที่ทีมงานแก้แล้ว');
 });
 

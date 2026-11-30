@@ -56,7 +56,7 @@ PROJECT_CONTENT_FUNCTIONS = {'hub.' + name for name in (
     'project_content_sections', 'save_content_section', 'save_selling_point', 'faq_read', 'save_faq',
     'translation_allowed', 'translation_source_allowed', 'sync_content_translation', 'track_content_translation', 'translation_editable',
     'content_translation_list', 'review_content_translation', 'retry_content_translation', 'glossary_read', 'save_glossary', 'approve_glossary',
-    'translation_requester_allowed', 'claim_translation', 'finish_translation', 'translation_complete',
+    'translation_requester_allowed', 'claim_translation', 'finish_translation', 'translation_complete', 'inline_translation_glossary',
     'project_content_readiness', 'project_content', 'faq_references', 'submit_faq', 'submit_content_section',
     'review_knowledge_candidate_before_versions', 'project_required_missing_summary', 'list_project_summaries')}
 WORKSPACE_FUNCTIONS = {
@@ -208,7 +208,9 @@ EVENT_FUNCTIONS = {'hub.' + name for name in (
 FAQ_COVERAGE_FUNCTIONS = {'hub.' + name for name in ('faq_project_form', 'faq_rule_projects', 'faq_applicability_preview', 'faq_fact_keys', 'faq_fact_slot', 'faq_clean_text', 'faq_lint', 'faq_sync_gap', 'compose_project_faq', 'faq_composition', 'faq_coverage', 'faq_gaps', 'faq_gap_update')}
 FAQ_INTAKE_TABLES = {'staging.faq_clusters', 'hub.faq_intake_decisions'}
 FAQ_INTAKE_FUNCTIONS = {'hub.faq_intake_text', 'hub.faq_intake_state', 'hub.faq_intake_clusters', 'hub.faq_intake_cluster',
-                        'hub.decide_faq_cluster', 'staging.replace_faq_clusters'}
+                        'hub.decide_faq_cluster', 'staging.replace_faq_clusters',
+                        # 0103 FAQ scope hierarchy: owner-only classification of crawled clusters.
+                        'staging.faq_cluster_scope', 'staging.faq_clusters_classify'}
 PRIVATE_PUBLIC_VIEWS = {'public_api.projects', 'public_api.brands', 'public_api.promotions'}
 MEDIA_TABLES = {'hub.' + name for name in (
     'media_tags', 'asset_media_tags', 'asset_links', 'media_requirements', 'media_links', 'media_link_targets', 'media_jobs')}

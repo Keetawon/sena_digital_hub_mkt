@@ -7,6 +7,11 @@
 .content-section h3 { margin: 0; font-size: 1.06rem; line-height: 1.7; }
 .content-toolbar, .content-actions, .content-tabs { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
 .content-label { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
+.inline-translation { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .5rem; min-width: 0; }
+.bilingual-english-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem .5rem; }
+.inline-translation .button { min-height: 44px; }
+.inline-translation-error { flex-basis: 100%; margin: 0; color: var(--danger); overflow-wrap: anywhere; }
+.inline-translation-status { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .content-toolbar { justify-content: space-between; }
 .content-actions { margin-top: 1rem; justify-content: flex-end; }
 .content-tabs { padding: .5rem; background: var(--surface); border: 1px solid var(--line); border-radius: .75rem; }

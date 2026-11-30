@@ -75,7 +75,31 @@ function currentLaneApproved(row: Promotion, lane: "DATA" | "LEGAL") {
 
 function PromotionText({ promotion, projects, brands, references }: { promotion: Promotion; projects: Project[]; brands: Brand[]; references: PromotionReferences }) {
   const owner = resolveOwnerDisplay(promotion, projects, brands, references);
-  return <><DemoFields fields={promotion.demo_fields} /><span className="promo-badge">{promotionTiers[tierOf(promotion)]}</span>{promotion.highlight_badge?.th && <strong className="promo-highlight">{promotion.highlight_badge.th}</strong>}<dl className="registry-detail-list"><div><dt>รหัสโปรโมชัน</dt><dd><code>{promotion.code}</code></dd></div><div><dt>{text.promotion_owner}</dt><dd>{owner.title}</dd></div><div><dt>ช่วงเวลาใช้สิทธิ์</dt><dd>{dateTime(promotion.starts_at)} ถึงก่อน {dateTime(promotion.ends_at)}</dd></div><div><dt>สิทธิประโยชน์</dt><dd>{promotion.benefit_items?.length ? <ul>{promotion.benefit_items.map((item, index) => <li key={index}>{benefitText(item)}</li>)}</ul> : benefitText(promotion)}</dd></div><div><dt>ใช้ร่วมกับโปรโมชันอื่น</dt><dd>{promotion.stackable ? "ใช้ร่วมกันได้ตามเงื่อนไข" : "ใช้ร่วมกันไม่ได้"}</dd></div><div><dt>ลำดับการแสดงผล</dt><dd>{promotion.priority}</dd></div></dl>{Object.entries(promotionTextFields).map(([key, label]) => <section key={key}><h4>{label}</h4><p className="content-copy">{thai(promotion[key as keyof typeof promotionTextFields])}</p></section>)}</>;
+  const labels = [
+    ...Object.entries(promotionTextFields).map(([key, label]) => ({ label, value: promotion[key as keyof typeof promotionTextFields] })),
+    ...[
+      { label: "ชื่อแคมเปญ", value: promotion.campaign_name },
+      { label: "คำโปรยไฮไลต์บนการ์ด", value: promotion.highlight_badge },
+      { label: "เงื่อนไขแปลงหรือยูนิตที่ร่วมรายการ", value: promotion.unit_scope_note },
+    ].filter(({ value }) => value?.th || value?.en),
+  ];
+  return <>
+    <DemoFields fields={promotion.demo_fields} />
+    <span className="promo-badge">{promotionTiers[tierOf(promotion)]}</span>
+    <dl className="registry-detail-list">
+      <div><dt>รหัสโปรโมชัน</dt><dd><code>{promotion.code}</code></dd></div>
+      <div><dt>{text.promotion_owner}</dt><dd>{owner.title}</dd></div>
+      <div><dt>ช่วงเวลาใช้สิทธิ์</dt><dd>{dateTime(promotion.starts_at)} ถึงก่อน {dateTime(promotion.ends_at)}</dd></div>
+      <div><dt>สิทธิประโยชน์</dt><dd>{promotion.benefit_items?.length ? <ul>{promotion.benefit_items.map((item, index) =>
+        <li key={index}>{benefitText(item)}{item.label?.en && <p lang="en">{item.label.en}</p>}</li>)}</ul> : benefitText(promotion)}</dd></div>
+      <div><dt>ใช้ร่วมกับโปรโมชันอื่น</dt><dd>{promotion.stackable ? "ใช้ร่วมกันได้ตามเงื่อนไข" : "ใช้ร่วมกันไม่ได้"}</dd></div>
+      <div><dt>ลำดับการแสดงผล</dt><dd>{promotion.priority}</dd></div>
+    </dl>
+    {labels.map(({ label, value }) => <section key={label}><h4>{label}</h4>
+      <p className="content-copy" lang="th">{value?.th || "ยังไม่ระบุ"}</p>
+      {value?.en && <p className="content-copy" lang="en">{value.en}</p>}
+    </section>)}
+  </>;
 }
 
 

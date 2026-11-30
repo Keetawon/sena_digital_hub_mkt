@@ -195,10 +195,18 @@ under artifacts/unified-workspace/w3.1/.
 
 - The answer level is the page the user is on. Remove the level dropdown from
   the authoring form. Applicability rules (D1) remain for levels above project.
-- The tab lists every approved standard question that applies, with its state:
-  own answer, inherited answer (chip naming the source level, for example
-  «จากแบรนด์ FLEXI»), missing, waiting for a fact, legacy suggestion, handoff,
-  not applicable. Missing core questions are listed first.
+- The tab lists only the standard questions this level owns, with their state:
+  own answer, missing, waiting for a fact, legacy suggestion, handoff, not
+  applicable. Missing core questions are listed first. A question owned by an
+  ancestor level (corporate, business, brand, programme, project group) appears
+  only once an applicable answer exists, as an inherited answer; an unanswered
+  corporate or sub-business question is never listed on another level's tab.
+  An explicitly selected question (`question_key` deep link) always resolves.
+- «คำถามของระดับนี้» and «คำตอบที่สืบทอดมาจากระดับที่สูงกว่า» are shown as two
+  groups. A scope badge names the level and what it owns. When a level owns no
+  question yet (for example a new project group) the tab says so and points to
+  «เพิ่มคำตอบ FAQ» and the standard-question bank instead of listing questions
+  that belong to another level or business.
 - On a project page, an inherited answer offers «เขียนเฉพาะโครงการนี้» (creates a
   project-level answer that wins by the existing most-specific rule) and
   «แก้ที่ต้นทาง» (opens the source level, showing how many projects are affected).
@@ -217,6 +225,19 @@ under artifacts/unified-workspace/w3.1/.
 - FAQ clusters (`staging.faq_clusters`) appear as suggestions in the FAQ tab of
   the suggested level and project, using the existing intake decision commands
   so every decision stays in `hub.faq_intake_decisions`.
+- Every cluster is filed at its true level before editors see it (migration
+  0103, `staging.faq_clusters_classify`, run by the migration and after every
+  regeneration): project-varying questions (location, units, common fee,
+  readiness, availability, transport, nearby places, facilities, EV charging,
+  project solar kW, freebies) stay `project`; general LivNex / RentNex terms go
+  to `programme`; SENA Solar, SenX and Ngernsod Jaidee terms to their `business`;
+  company-wide credit-bureau, income, after-sales, debt-closure, loan-rejection
+  and booking-document policies to `corporate`; questions shared by every phase
+  of one DW project group to that `project_group`; and brand questions to the
+  brand they name. Near-duplicates of one macro topic are folded: the largest
+  cluster stays and the other open duplicates point at it (`superseded_by`) and
+  are hidden from intake. Decided clusters and question-bank suggestions keep
+  their level; nothing is deleted, so evidence and decision lineage are intact.
 - In `/knowledge`, FAQ candidates can no longer be accepted (the accept path
   currently creates project FAQ drafts without a question key:
   `202610060034_knowledge_review.sql` line 167). Show them read-only with a link
@@ -1270,3 +1291,36 @@ SEO และหลักฐานเว็บเดิม และตรวจ
 เมื่อสร้างโปรโมชัน ระบบออกรหัสตามระดับโปรโมชันและเดือนที่บันทึกตามเวลาไทย
 ทีมการตลาดกำหนดรหัสเองได้ เลือกขอบเขตจากแบรนด์ กลุ่มโครงการ โครงการ และแบบขาย
 จากนั้นตรวจรายชื่อโครงการที่ร่วมรายการหลังหักโครงการที่ยกเว้นก่อนบันทึกร่าง
+
+### แปลภาษาอังกฤษในช่องที่กำลังแก้ไข
+
+กด «แปลเป็นภาษาอังกฤษ» ข้างช่องภาษาอังกฤษเพื่อร่างคำแปลจากข้อความภาษาไทยปัจจุบัน
+แก้คำแปลต่อได้ก่อนบันทึก หากแปลทับข้อความเดิม ให้กด «ย้อนค่าก่อนแปล» เพื่อคืนค่านั้น
+ถ้าบริการแปลยังไม่พร้อม สามารถกรอกภาษาอังกฤษและบันทึกร่างได้ตามปกติ
+
+ระบบบันทึกคำแปลพร้อมฉบับร่าง รายการตรวจยืนยันที่ใช้ก่อนส่งตรวจหรือเผยแพร่อยู่ในเมนูรอง
+ลิงก์เดิมที่เปิดหน้าตรวจภาษาอังกฤษยังใช้ได้
+
+The inline API uses the signed-in editor's permissions and reads approved Thai and English glossary terms.
+It protects glossary terms, placeholders and numbers before calling the configured provider.
+The API returns a draft immediately and creates no translation job.
+Hosted API configuration uses `HUB_TRANSLATION_OPENAI_API_KEY` with `OPENAI_API_KEY` as fallback
+and `HUB_TRANSLATION_MODEL` for the model override.
+
+### ลำดับชั้นของคำถาม FAQ วันที่ 30 พฤศจิกายน 2569
+
+คำถามมาตรฐานแต่ละข้อเป็นของระดับเดียว และในระดับธุรกิจเป็นของหน่วยธุรกิจเดียว
+แท็บ FAQ ของแต่ละระดับแสดงเฉพาะคำถามที่ระดับนั้นเป็นเจ้าของ ส่วนคำถามของระดับที่สูงกว่าจะปรากฏเป็นคำตอบที่สืบทอดมาเมื่อมีคำตอบแล้วเท่านั้น
+คำถามของเสนา โซลาร์ เซ็น เอกซ์ และเงินสดใจดี จึงไม่แสดงบนแท็บของกลุ่มโครงการ แบรนด์ หรือโครงการที่อยู่อาศัยอีกต่อไป
+หัวแท็บมีป้ายระดับและขอบเขตของระดับนั้น คำถามของระดับนั้นแยกจากคำตอบที่สืบทอดมา
+ถ้าระดับนั้นยังไม่มีคำถามของตนเอง แท็บจะแจ้งและชี้ไปที่ «เพิ่มคำตอบ FAQ» และคลังคำถามมาตรฐาน
+
+คำถามมาตรฐานระดับธุรกิจมีช่องเจ้าของให้เลือกหน่วยธุรกิจ เมื่อเลือกแล้วคำถามจะแสดงเฉพาะแท็บของหน่วยธุรกิจนั้น
+คำถามที่อนุมัติแล้วของสามหน่วยธุรกิจข้างต้นกำหนดเจ้าของให้อัตโนมัติตามรหัสคำถาม
+
+กลุ่มคำถามจากเว็บไซต์เดิมจัดระดับให้ตรงกับขอบเขตจริงก่อนแสดงแก่ทีมคัดกรอง
+คำถามเฉพาะโครงการอยู่ระดับโครงการ เงื่อนไขทั่วไปของ LivNex และ RentNex อยู่ระดับโครงการบริการ
+คำถามทั่วไปของโซลาร์ เซ็น เอกซ์ และเงินสดใจดี อยู่ระดับหน่วยธุรกิจนั้น นโยบายทั่วทั้งบริษัทอยู่ระดับองค์กร
+คำถามที่ทุกเฟสในกลุ่มโครงการเดียวใช้ร่วมกันอยู่ระดับกลุ่มโครงการ และคำถามของแบรนด์อยู่กับแบรนด์ที่กล่าวถึง
+กลุ่มที่ถามเรื่องเดียวกันจะรวมเหลือกลุ่มเดียว ทีมตอบครั้งเดียวที่ระดับเจ้าของ กลุ่มซ้ำถูกซ่อนจากหน้าคัดกรองแต่ยังเก็บหลักฐานไว้ครบ
+ตรวจนับก่อนและหลังได้ด้วย `node scripts/faq-scope-audit.mjs`

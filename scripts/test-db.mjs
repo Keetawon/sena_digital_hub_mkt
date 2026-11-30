@@ -34,6 +34,8 @@ try {
   console.log('PASS: KM dashboard task/scope summaries, cover-image fallbacks, programme/group data tabs and fast history/task queries');
   await connection.query(await readFile(new URL('../supabase/tests/workspace_scope_and_speed.sql', import.meta.url), 'utf8'));
   console.log('PASS: workspace FAQ scope, overview isolation and representative FAQ volume');
+  await connection.query(await readFile(new URL('../supabase/tests/faq_scope_hierarchy.sql', import.meta.url), 'utf8'));
+  console.log('PASS: FAQ scope hierarchy - owned questions per tab, cluster classification, folded duplicates and preserved evidence');
   await connection.query(await readFile(new URL('../supabase/tests/event_hub.sql', import.meta.url), 'utf8'));
   console.log('PASS: Event Hub FORCE RLS, 2-tier R2 attachment visibility, co-join workflow and critical change read-receipts');
   // Reuse the existing real publication fixture inside the same rollback as the

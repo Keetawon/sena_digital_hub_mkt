@@ -63,6 +63,7 @@ for (const width of [1280, 390]) {
     await page.getByLabel('วันที่ข้อมูล', { exact: true }).fill(today);
     await page.getByRole('button', { name: 'บันทึกร่าง', exact: true }).click();
     await expect(page.getByText('บันทึกร่างแล้ว ตรวจภาษาอังกฤษก่อนส่งตรวจ', { exact: true })).toBeVisible();
+    await page.getByText('ตรวจยืนยันคำแปลที่บันทึกแล้วสำหรับโครงการบริการ', { exact: true }).click();
     const translation = page.getByRole('region', { name: 'ตรวจภาษาอังกฤษ', exact: true }).getByRole('article').filter({ hasText: `Synthetic programme ${width}` });
     await translation.getByRole('button', { name: 'ตรวจคำแปล', exact: true }).click();
     await translation.getByRole('button', { name: 'ยืนยันตรวจภาษาอังกฤษ', exact: true }).click();
@@ -113,6 +114,7 @@ for (const width of [1280, 390]) {
     const saved = await read(page, `${api}/promotions/${row.id}`);
     expect(saved.audience).toBe('rentnex_invest'); expect(saved.targets.length).toBe(1); expect(saved.booking_to).toBe('2026-11-22');
     expect(saved.synthetic).toBe(false); expect(saved.readiness.ready).toBe(false);
+    await page.getByText('ตรวจและยืนยันคำแปลภาษาอังกฤษ', { exact: true }).click();
     await expect(page.getByRole('button', { name: 'ตรวจคำแปล', exact: true })).toHaveCount(5);
     await page.getByRole('button', { name: 'แก้ไขขอบเขตและช่วงเวลา', exact: true }).scrollIntoViewIfNeeded();
     await fits(page); await page.screenshot({ path: `artifacts/project-content-phase9/promotion-${width}.png` });

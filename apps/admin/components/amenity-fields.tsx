@@ -16,9 +16,9 @@ export function AmenityField({ entity, name, fields, children, label }: { entity
   const registryName = entity === "facility_taxonomy" ? ({ group_code: "group", icon_code: "icon" } as Record<string, string>)[name] ?? name : name;
   return <div className="content-input"><ContentLabel htmlFor={`c4-${entity}-${name}`} field={fields.find(f => f.field_key === `${entity}.${registryName}`)}>{label}</ContentLabel>{children}</div>;
 }
-export function AmenityText({ row, entity, name, fields, change, manual = false }: { row: AmenityRow; entity: string; name: string; fields: ContentField[]; change: (key: string, value: unknown) => void; manual?: boolean }) {
+export function AmenityText({ row, entity, name, fields, change }: { row: AmenityRow; entity: string; name: string; fields: ContentField[]; change: (key: string, value: unknown) => void }) {
   const field = fields.find(f => f.field_key === `${entity}.${name}`);
-  return <BilingualInput id={`c4-${entity}-${name}`} field={field} value={localized(row, name)} onChange={value => change(name, value)} maxLength={field?.validation.max_length ?? 2000} rows={name === "detail" || name === "assumptions" ? 4 : 2} translationHint={!manual} />;
+  return <BilingualInput id={`c4-${entity}-${name}`} field={field} fieldKey={`${entity}.${name}`} value={localized(row, name)} onChange={value => change(name, value)} maxLength={field?.validation.max_length ?? 2000} rows={name === "detail" || name === "assumptions" ? 4 : 2} />;
 }
 export function AmenityNumber({ row, entity, name, fields, change, required, min = 0, max, step = "any" }: { row: AmenityRow; entity: string; name: string; fields: ContentField[]; change: (key: string, value: unknown) => void; required?: boolean; min?: number; max?: number; step?: string }) {
   const field = fields.find(f => f.field_key === `${entity}.${name}`);
@@ -36,7 +36,7 @@ export function FeatureMetrics({ definition, row, change }: { definition?: Featu
   function update(key: string, value: unknown) { const next = { ...metrics }; if (value === null || value === "") delete next[key]; else next[key] = value as string | number | Locales; change("metrics", next); }
   return <fieldset><legend>ตัวชี้วัดตามนิยามคุณสมบัติ</legend>{Object.entries(definition?.metric_defs ?? {}).map(([key, def]) => {
     const label = `${def.label.th ?? key}${def.unit ? ` (${def.unit})` : ""}`, id = `c4-metric-${key}`;
-    if (def.type === "text") return <BilingualInput key={key} id={id} label={label} value={(metrics[key] ?? {}) as Locales} onChange={value => update(key, value)} rows={2} translationHint={false} />;
+    if (def.type === "text") return <BilingualInput key={key} id={id} label={label} value={(metrics[key] ?? {}) as Locales} onChange={value => update(key, value)} rows={2} />;
     return <label className="content-input" key={key} htmlFor={id}>{label}{def.type === "enum" ? <select id={id} value={String(metrics[key] ?? "")} required={def.required && row.status === "present"} onChange={e => update(key, e.target.value)}><option value="">ยังไม่ระบุ</option>{def.options?.map(option => <option key={option}>{option}</option>)}</select>
       : <input id={id} type="number" min={def.min} max={def.max} step={def.type === "integer" ? "1" : "any"} required={def.required && row.status === "present"} value={String(metrics[key] ?? "")} onChange={e => update(key, e.target.value === "" ? null : Number(e.target.value))} />}</label>;
   })}{!Object.keys(definition?.metric_defs ?? {}).length && <p>คุณสมบัตินี้ไม่มีตัวชี้วัดเพิ่มเติม</p>}</fieldset>;

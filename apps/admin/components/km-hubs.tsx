@@ -13,6 +13,8 @@ import type { Thumbnail } from "./entity-thumbnail";
 import { TranslationReviewPanel, errorMessage, useFieldCatalog, type Locales, type Translation } from "./content-common";
 import { workspaceHref, workspaceName, type WorkspaceLevel, type WorkspaceTarget } from "@/lib/unified-workspace";
 import type { GroupStatus } from "./project-groups";
+import { ProjectTitle } from "./project-title";
+import { CARD_PAGE_SIZES, WorkspacePagination } from "./workspace-navigation";
 import "./km-hubs.css";
 
 export type ManagedScopeType = "corporate" | "project_group" | "programme";
@@ -201,7 +203,7 @@ export function ScopeKmWorkspace({ scopeType, scopeId, onEditingChange, onWorkfl
         !error && !catalogError && <p role="status">กำลังโหลดเนื้อหา KM…</p>
       ) : (
         <>
-          <nav className="content-tabs" aria-label="หมวดเนื้อหา KM">
+          {(scopeType === "corporate" || tab === "english") && <nav className="content-tabs" aria-label="หมวดเนื้อหา KM">
             <button type="button" aria-current={tab === "narrative" ? "page" : undefined} disabled={editing && tab !== "narrative"} onClick={() => { if (!editing) location.navigate({ section: "narrative", field: null, item: null }); }}>
               {copy.narrativeLabel}
             </button>
@@ -210,10 +212,7 @@ export function ScopeKmWorkspace({ scopeType, scopeId, onEditingChange, onWorkfl
                 ช่องทางติดต่อองค์กร
               </button>
             )}
-            <button type="button" aria-current={tab === "english" ? "page" : undefined} disabled={editing && tab !== "english"} onClick={() => { if (!editing) location.navigate({ section: "english", field: null, item: null }); }}>
-              ภาษาอังกฤษ
-            </button>
-          </nav>
+          </nav>}
           <div key={`${identity}:${tab}`}>
             {tab === "narrative" && (
               <ContentNarrative
@@ -251,6 +250,9 @@ export function ScopeKmWorkspace({ scopeType, scopeId, onEditingChange, onWorkfl
               />
             )}
           </div>
+          {tab !== "english" && <div className="content-actions">
+            <button type="button" className="button text-button" disabled={editing} onClick={() => location.navigate({ section: "english", field: null, item: null })}>ตรวจยืนยันคำแปลที่บันทึกแล้ว</button>
+          </div>}
         </>
       )}
     </section>
@@ -345,12 +347,19 @@ export function KmProjectGroupsView() {
   const [searchInput, setSearchInput] = useState("");
   const [term, setTerm] = useState("");
   const [showOther, setShowOther] = useState(false);
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState<number>(12);
+  const groupGridRef = useRef<HTMLDivElement>(null);
   const [groups, setGroups] = useState<GroupRow[] | null>(null);
   const [membersByGroup, setMembersByGroup] = useState<Record<string, ProgressMemberRow[]>>({});
   const [fallbackGroups, setFallbackGroups] = useState<TreeItem[] | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(true);
   const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    setPage(1);
+  }, [term, showOther]);
 
   useEffect(() => {
     let live = true;
@@ -378,23 +387,39 @@ export function KmProjectGroupsView() {
         request<GroupPage>(`v1/admin/projects/progress?${groupParams}`),
         request<ProgressMemberPage>(`v1/admin/projects/progress?${memberParams}`),
       ])
-        .then(async ([groupPage, firstMemberPage]) => {
-          const totalPages = Math.min(firstMemberPage.pages ?? 1, 10);
+        .then(async ([firstGroupPage, firstMemberPage]) => {
+          const totalGroupPages = Math.min(firstGroupPage.pages ?? 1, 10);
+          let allGroupRows = [...(firstGroupPage.rows ?? [])];
+          const totalMemberPages = Math.min(firstMemberPage.pages ?? 1, 10);
           let allMemberRows = [...(firstMemberPage.rows ?? [])];
-          if (totalPages > 1) {
-            const extraPages = await Promise.all(
-              Array.from({ length: totalPages - 1 }, (_, i) => {
+          const extraGroupCalls = totalGroupPages > 1
+            ? Array.from({ length: totalGroupPages - 1 }, (_, i) => {
+                const nextParams = new URLSearchParams(groupParams);
+                nextParams.set("page", String(i + 2));
+                return request<GroupPage>(`v1/admin/projects/progress?${nextParams}`);
+              })
+            : [];
+          const extraMemberCalls = totalMemberPages > 1
+            ? Array.from({ length: totalMemberPages - 1 }, (_, i) => {
                 const nextParams = new URLSearchParams(memberParams);
                 nextParams.set("page", String(i + 2));
                 return request<ProgressMemberPage>(`v1/admin/projects/progress?${nextParams}`);
               })
-            );
-            for (const extra of extraPages) {
+            : [];
+          if (extraGroupCalls.length || extraMemberCalls.length) {
+            const [extraGroups, extraMembers] = await Promise.all([
+              Promise.all(extraGroupCalls),
+              Promise.all(extraMemberCalls),
+            ]);
+            for (const extra of extraGroups) {
+              if (extra.rows?.length) allGroupRows = allGroupRows.concat(extra.rows);
+            }
+            for (const extra of extraMembers) {
               if (extra.rows?.length) allMemberRows = allMemberRows.concat(extra.rows);
             }
           }
           if (!live) return;
-          setGroups(groupPage.rows ?? []);
+          setGroups(allGroupRows);
           const grouped: Record<string, ProgressMemberRow[]> = {};
           for (const row of allMemberRows) {
             const state = row.group_status ?? (row.marketing_project_group_id ? "marketing_reference" : "missing");
@@ -433,6 +458,32 @@ export function KmProjectGroupsView() {
     () => confirmedGroups.reduce((sum, item) => sum + item.count, 0),
     [confirmedGroups]
   );
+  const totalGroupPages = Math.max(1, Math.ceil(confirmedGroups.length / size));
+  const currentGroupPage = Math.min(page, totalGroupPages);
+  const groupStart = (currentGroupPage - 1) * size;
+  const pagedGroups = useMemo(
+    () => confirmedGroups.slice(groupStart, groupStart + size),
+    [confirmedGroups, groupStart, size]
+  );
+  function renderGroupPagination(position: string) {
+    return (
+      <WorkspacePagination
+        id={`km-groups-${position}`}
+        ariaLabel="หน้ารายการกลุ่มโครงการ"
+        page={currentGroupPage}
+        pages={totalGroupPages}
+        size={size}
+        sizes={CARD_PAGE_SIZES}
+        onChange={(next, nextSize) => {
+          setPage(next);
+          setSize(nextSize);
+          if (position === "bottom") {
+            groupGridRef.current?.scrollIntoView({ block: "start" });
+          }
+        }}
+      />
+    );
+  }
 
   return (
     <div className="km-hub" data-km-hub="groups">
@@ -501,8 +552,15 @@ export function KmProjectGroupsView() {
               </div>
             </section>
           ) : (
-            <div className="km-card-grid">
-              {confirmedGroups.map(group => {
+            <>
+              <div className="km-layout-bar">
+                <p className="field-help" role="status" style={{ margin: 0 }}>
+                  แสดง {groupStart + 1}–{groupStart + pagedGroups.length} จาก {confirmedGroups.length} กลุ่มโครงการ
+                </p>
+              </div>
+              {renderGroupPagination("top")}
+              <div className="km-card-grid" ref={groupGridRef}>
+              {pagedGroups.map(group => {
                 const groupId = group.id!;
                 const members = membersByGroup[groupId] ?? [];
                 const groupTitle = group.name_th?.trim() || `กลุ่มโครงการ ${groupId}`;
@@ -541,8 +599,8 @@ export function KmProjectGroupsView() {
                         {members.length > 0 ? (
                           <ul className="km-member-list">
                             {members.map(member => {
-                              const label = `${member.name || member.name_th || member.rem_project_id} · ${member.rem_project_id}`;
                               const tone = member.published ? "is-published" : member.filling ? "is-filling" : "";
+                              const title = <ProjectTitle code={member.rem_project_id} name={member.name || member.name_th || member.rem_project_id} />;
                               return (
                                 <li key={member.public_project_id ?? member.rem_project_id}>
                                   {member.public_project_id ? (
@@ -551,10 +609,10 @@ export function KmProjectGroupsView() {
                                       className={`km-member-link ${tone}`}
                                       href={workspaceHref({ level: "project", id: member.public_project_id, tab: "data" })}
                                     >
-                                      {label}
+                                      {title}
                                     </Link>
                                   ) : (
-                                    <span className="km-code-badge">{label}</span>
+                                    <span className="km-code-badge">{title}</span>
                                   )}
                                 </li>
                               );
@@ -592,7 +650,9 @@ export function KmProjectGroupsView() {
                   </article>
                 );
               })}
-            </div>
+              </div>
+              {renderGroupPagination("bottom")}
+            </>
           )}
 
           {unconfirmedRows.length > 0 && (

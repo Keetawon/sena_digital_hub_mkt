@@ -17,10 +17,12 @@ import { FaqWorkspace } from "./faq-workspace";
 import type { QuestionBank } from "./faq-bank";
 import { BusinessWorkspace } from "./business-workspace";
 import { comparePhaseMembers, ScopeKmWorkspace } from "./km-hubs";
+import { ProjectTitle } from "./project-title";
 import { ContentBuNotices } from "./content-bu-notices";
 import { ExposureChip } from "./content-exposure";
 import { SavedContentSubmission } from "./content-workflow";
 import type { SubmissionOutcome } from "@/lib/content-workflow";
+import { formatProjectTitle } from "@/lib/project-display";
 import { ContentSource } from "./content-source";
 import { ContentHistory, ContentTimeline } from "./content-history";
 import { ContextualPromotions, PromotionOverview } from "./contextual-promotions";
@@ -204,10 +206,13 @@ export function EntityWorkspace({ level, id, role }: { level: WorkspaceLevel; id
             </>
           )}
         </div>
-        <h1>{workspaceName(data.entity.name)}</h1>
+        <h1>
+          {(level === "project" || level === "unit_type") && data.selected_phase
+            ? <ProjectTitle code={data.selected_phase} name={workspaceName(data.entity.name)} />
+            : workspaceName(data.entity.name)}
+        </h1>
         <div className="workspace-meta-strip">
           <span className="km-status-badge">{hubMeta.badge}</span>
-          {(level === "project" || level === "unit_type") && data.selected_phase && <span className="km-code-badge">รหัสโครงการ {data.selected_phase}</span>}
           {tabs.includes("overview") && (
             <span className={`km-status-badge ${requiredMissingCount === 0 ? "is-ready" : "is-warning"}`}>
               {requiredMissingCount === 0 ? "ข้อมูลจำเป็นครบ ✓" : `ยังขาดข้อมูลจำเป็น ${requiredMissingCount} รายการ`}
@@ -219,7 +224,7 @@ export function EntityWorkspace({ level, id, role }: { level: WorkspaceLevel; id
         </div>
       </div>
       <div className="workspace-heading-controls">
-        {level === "project" && data.phases.length > 1 && <label className="content-input workspace-phase-picker">สลับเฟสในกลุ่มเดียวกัน<select disabled={primaryBusy || suggestionEditing || headerBusy} value={data.selected_phase ?? ""} onChange={event => location.navigate({ phase: event.target.value, field: null, item: null, faq: null, cluster: null, unit_type: null })}>{data.phases.map(item => <option key={item.rem_project_id} value={item.rem_project_id}>{workspaceName(item.name)} · {item.rem_project_id}</option>)}</select></label>}
+        {level === "project" && data.phases.length > 1 && <label className="content-input workspace-phase-picker">สลับเฟสในกลุ่มเดียวกัน<select disabled={primaryBusy || suggestionEditing || headerBusy} value={data.selected_phase ?? ""} onChange={event => location.navigate({ phase: event.target.value, field: null, item: null, faq: null, cluster: null, unit_type: null })}>{data.phases.map(item => <option key={item.rem_project_id} value={item.rem_project_id}>{formatProjectTitle(item.rem_project_id, workspaceName(item.name))}</option>)}</select></label>}
         <SavedContentSubmission scope={{ level, id, phase: level === "project" || level === "unit_type" ? data.selected_phase : null }} revision={inventoryRevision}
           disabled={primaryDirty || primaryBusy || editing || suggestionEditing} onBusyChange={setHeaderBusy} onChanged={submitted}
           onExposureChanged={() => { setEditorRevision(value => value + 1); onWorkflowChanged(); }} />

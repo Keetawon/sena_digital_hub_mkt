@@ -78,6 +78,11 @@ async def main(apply: bool) -> None:
             if apply:
                 report['applied'] = json.loads(await db.fetchval('select staging.replace_faq_clusters($1,$2,$3)::text',
                     result['generation_sha256'], result['algorithm'], result['clusters']))
+                # The replace command files every new cluster at its canonical level and folds
+                # near-duplicates (migration 0103), so report what editors will actually see.
+                report['classified_levels'] = {row['suggested_level']: row['n'] for row in await db.fetch(
+                    'select suggested_level, count(*) n from staging.faq_clusters where superseded_by is null group by 1 order by 1')}
+                report['superseded'] = await db.fetchval('select count(*) from staging.faq_clusters where superseded_by is not null')
         print(json.dumps(report, ensure_ascii=False, indent=2))
     finally:
         await db.close()

@@ -337,6 +337,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, error):
+        if request.url.path == '/v1/admin/content/translate-inline':
+            # Validation locations can contain arbitrary client-supplied dictionary keys.
+            return JSONResponse({"error": {"code": "validation_error", "message": "กรุณาตรวจข้อความและความยาวที่ระบุ"}}, 422)
         details = [{
             "field": ".".join(str(item) for item in issue["loc"] if item != "body"),
             "message": "กรุณาระบุข้อมูลที่จำเป็น" if issue["type"] == "missing" else (

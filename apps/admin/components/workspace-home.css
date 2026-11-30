@@ -326,20 +326,11 @@
   font-size: 0.78rem;
   font-weight: 600;
 }
-.workspace-code-chip {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: var(--canvas);
-  border: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 0.76rem;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
 .workspace-project-body h3 { margin: 0; font-size: 1.06rem; line-height: 1.35; }
 .workspace-project-body h3 a:not(.button) { padding-block: 2px; color: var(--ink); }
 .workspace-project-body h3 a:not(.button):hover { color: var(--action); text-decoration: underline; }
+/* The project code leads the card title; keep it on the heading baseline with Thai glyphs. */
+.workspace-project-body h3 .project-code-prefix { margin-right: 0.04em; }
 .workspace-project-stats {
   display: flex;
   flex-wrap: wrap;

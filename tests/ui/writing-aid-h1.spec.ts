@@ -28,6 +28,27 @@ test.describe("H1 writing-aid protocol", () => {
     expect(changed.status()).toBe(200); expect((await changed.json()).data.ai_writing_enabled).toBe(enabled);
     return field.ai_writing_enabled;
   }
+  test("inline translation proxy enforces method, identity, origin and safe manual-entry errors", async ({ page }) => {
+    const path = `${api}/content/translate-inline`;
+    const data = { text_th: "ข้อมูลทดสอบส่วนตัว" };
+    await page.context().clearCookies();
+    expect((await page.request.post(path, { headers, data })).status()).toBe(401);
+    await login(page, "viewer");
+    expect((await page.request.post(path, { headers, data })).status()).toBe(403);
+    await login(page, "editor");
+    expect((await page.request.get(path)).status()).toBe(403);
+    expect((await page.request.post(path, { headers: { Origin: "https://other.example.invalid" }, data })).status()).toBe(403);
+    expect((await page.request.post(path + "?q=hidden", { headers, data })).status()).toBe(404);
+    const invalid = await page.request.post(path, { headers, data: { ...data, "private-extra-field": true } });
+    expect(invalid.status()).toBe(422);
+    expect(await invalid.text()).not.toContain("private-extra-field");
+    const offline = await page.request.post(path, { headers, data });
+    expect(offline.status()).toBe(503);
+    const body = await offline.json();
+    expect(body.error.code).toBe("translation_unavailable");
+    expect(body.error.message).toContain("กรอกภาษาอังกฤษ");
+    expect(JSON.stringify(body)).not.toContain(data.text_th);
+  });
   test.beforeEach(async ({ page }) => {
     await page.route("**/*", route => {
       const url = new URL(route.request().url());

@@ -455,6 +455,28 @@
   text-decoration: underline;
 }
 
+/* (รหัสโครงการ) leads the card title; the group block below stays quiet secondary context. */
+.km-card-top h3 .project-code-prefix {
+  margin-right: 0.04em;
+}
+
+.project-group-summary.is-compact {
+  margin-top: 4px;
+  padding-left: 8px;
+  border-left: 2px solid var(--line);
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.project-group-summary.is-compact p,
+.project-group-summary.is-compact .field-help {
+  margin: 0;
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+}
+
 .km-phase-badge {
   display: inline-flex;
   align-items: center;
@@ -542,7 +564,8 @@
 
 .km-member-link {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
+  align-content: center;
   min-height: 38px;
   padding: 0.25rem 0.6rem;
   border-radius: 6px;
@@ -566,6 +589,12 @@
 .km-member-link:focus-visible {
   text-decoration: underline;
   border-color: var(--action);
+}
+
+/* Phase pills read "(CODE) NAME"; the code stays crisp and the name can wrap under it. */
+.km-member-link .project-code-prefix {
+  flex-shrink: 0;
+  margin-right: 0.08em;
 }
 
 .km-card-actions {

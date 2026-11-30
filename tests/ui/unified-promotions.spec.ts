@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import { persona, readData, workflowText, mockWorkflowReads } from './content-workflow-fixtures';
 import { fitsWorkspace, workspaceProjection, workspaceHref, workspaceText as text } from './unified-workspace-helpers';
 import { contentScopeText } from '../../apps/admin/lib/content-scope-text';
@@ -102,7 +102,7 @@ test('contextual promotion cards show all five inheritance badges and benefit pa
   await expect(page.getByRole('button', { name: text.promotion_exclude_project, exact: true })).toHaveCount(4);
 });
 
-test('tier switches clear hidden scope selections and empty translations keep the drawer open', async ({ page }) => {
+test('tier switches clear hidden scope selections and translation edits stay beside the Thai field', async ({ page }) => {
   await fixture(page); await page.goto('/promotions?promotion=new');
   const dialog = page.getByRole('dialog');
   await dialog.locator('#promotion-owner').selectOption('corporate');
@@ -112,11 +112,42 @@ test('tier switches clear hidden scope selections and empty translations keep th
   await dialog.getByLabel('ทุกโครงการที่เปิดใช้งาน', { exact: true }).check();
   await dialog.locator('#promotion-owner').selectOption('project');
   await expect(dialog.getByRole('group', { name: 'แบบบ้าน / แบบห้อง', exact: true })).toBeVisible();
-  const drawer = dialog.locator('details.promo-subdrawer');
-  await drawer.locator('summary').click();
-  await dialog.locator('#promotion-title-en').fill('Draft translation');
-  await dialog.locator('#promotion-title-en').fill('');
-  await expect(drawer).toHaveAttribute('open', '');
+  const title = dialog.locator('.content-bilingual').filter({ has: page.locator('#promotion-title') });
+  const translate = title.getByRole('button', { name: 'แปลเป็นภาษาอังกฤษ' });
+  await expect(translate).toBeDisabled();
+  await page.route('**/content/translate-inline', route => {
+    expect(route.request().postDataJSON()).toMatchObject({ text_th: 'บ้านสำหรับครอบครัว', field_key: 'promotion.title' });
+    return route.fulfill({ json: { data: { english: 'A home\r\nfor families' } } });
+  });
+  await dialog.locator('#promotion-title').fill('บ้านสำหรับครอบครัว');
+  await dialog.locator('#promotion-title-en').fill('Handwritten title');
+  await translate.click();
+  await expect(dialog.locator('#promotion-title-en')).toHaveValue('A home for families');
+  await title.getByRole('button', { name: 'ย้อนค่าก่อนแปล' }).click();
+  await expect(dialog.locator('#promotion-title-en')).toHaveValue('Handwritten title');
+  await expect(dialog.locator('#promotion-title')).toHaveValue('บ้านสำหรับครอบครัว');
+});
+
+test('deleting a benefit discards its pending translation when the next benefit matches', async ({ page }) => {
+  await fixture(page);
+  await page.goto('/promotions?promotion=new');
+  const benefits = page.locator('.promo-benefit-item');
+  await page.getByRole('button', { name: '+ เพิ่มรายการสิทธิประโยชน์' }).click();
+  await page.locator('#promotion-benefit-label-0').fill('สิทธิพิเศษ');
+  await page.locator('#promotion-benefit-label-1').fill('สิทธิพิเศษ');
+  let hold!: (route: Route) => void;
+  const requested = new Promise<Route>(resolve => { hold = resolve; });
+  await page.route('**/content/translate-inline', hold);
+  await benefits.first().getByRole('button', { name: 'แปลเป็นภาษาอังกฤษ' }).click();
+  const route = await requested;
+  try {
+    await benefits.first().getByRole('button', { name: 'ลบรายการที่ 1' }).click();
+    await expect(benefits).toHaveCount(1);
+    await expect(benefits.first().getByRole('button', { name: 'แปลเป็นภาษาอังกฤษ' })).toBeEnabled();
+  } finally {
+    await route.fulfill({ json: { data: { english: 'Old benefit' } } });
+  }
+  await expect(page.locator('#promotion-benefit-label-0-en')).toHaveValue('');
 });
 
 test('global create after a contextual edit does not lock an empty owner', async ({ page }) => {

@@ -43,7 +43,7 @@ for (const width of [1280, 390]) {
       await openWorkspaceTab(page, 'supplementary');
       await page.getByLabel('ชื่อเรื่องสำหรับผู้ใช้งานข้อมูล (ภาษาอังกฤษ)', { exact: true }).fill(`${suffix} title`);
       await page.getByLabel('คำอธิบายย่อ (ภาษาอังกฤษ)', { exact: true }).fill(`${suffix} description`);
-      await expect(page.getByText('ข้อความอ้างอิงภายใน Hub สำหรับตรวจและเรียบเรียง ไม่ส่งออกเว็บไซต์หรือ AI')).toBeVisible();
+      await expect(page.getByText('ข้อความอ้างอิงสำหรับทีมงาน ใช้ตรวจและเรียบเรียงภายใน Hub')).toBeVisible();
       await page.getByRole('button', { name: 'บันทึกข้อมูลร่าง', exact: true }).click();
       await expect(page.getByRole('button', { name: 'บันทึกข้อมูลร่าง', exact: true })).toBeDisabled();
       const saved = await read(page, base);

@@ -1,7 +1,27 @@
 import { fulfilWorkspaceProjection } from './unified-workspace-helpers';
 import { progressFixture } from './progress-fixture';
+import { formatProjectTitle, projectTitleParts } from '../../apps/admin/lib/project-display';
 import { expect, test, type Page } from '@playwright/test';
 import { projectGroupReviewText as review } from '../../apps/admin/lib/project-group-review-copy';
+
+test('project titles lead with (รหัสโครงการ) and never prefix twice', () => {
+  expect(formatProjectTitle(' 0011 ', ' โครงการตัวอย่าง ')).toBe('(0011) โครงการตัวอย่าง');
+  expect(formatProjectTitle('0011', '0011')).toBe('(0011)');
+  expect(formatProjectTitle('0011', '')).toBe('(0011)');
+  expect(formatProjectTitle('0011', null)).toBe('(0011)');
+  expect(formatProjectTitle('0011', undefined)).toBe('(0011)');
+  expect(formatProjectTitle(null, 'ชื่ออย่างเดียว')).toBe('ชื่ออย่างเดียว');
+  expect(formatProjectTitle('', '  ชื่ออย่างเดียว ')).toBe('ชื่ออย่างเดียว');
+  expect(formatProjectTitle(undefined, null)).toBe('');
+  expect(formatProjectTitle('0011', '(0011) ชื่อที่นำหน้าแล้ว')).toBe('(0011) ชื่อที่นำหน้าแล้ว');
+  expect(formatProjectTitle(' 0011 ', '  (0011) ชื่อที่นำหน้าแล้ว ')).toBe('(0011) ชื่อที่นำหน้าแล้ว');
+  // Only outer whitespace is trimmed; leading zeros and inner spacing of the code stay exact.
+  expect(formatProjectTitle('0011', '0011 เฟส 2')).toBe('(0011) 0011 เฟส 2');
+  expect(formatProjectTitle('REM 01', 'โครงการ')).toBe('(REM 01) โครงการ');
+  expect(projectTitleParts('0011', 'โครงการ')).toEqual({ code: '0011', name: 'โครงการ', prefixed: true });
+  expect(projectTitleParts('0011', '(0011) โครงการ')).toEqual({ code: '0011', name: '(0011) โครงการ', prefixed: false });
+  expect(projectTitleParts(null, 'โครงการ')).toEqual({ code: '', name: 'โครงการ', prefixed: false });
+});
 
 test('public website source remark is visible in the approval/source column', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
@@ -60,6 +80,13 @@ test('publishability, completeness and keyboard disclosure are separate and filt
   const first = dashboard.locator('.project-summary-row').first();
   await expect(first).toContainText('ขาดข้อบังคับ 1');
   await expect(first).toContainText('ความครบถ้วน 50%');
+  // The card heading leads with the project code; the group block below is quiet secondary metadata.
+  await expect(first.locator('h3')).toHaveText('(A) โครงการ A');
+  await expect(first.locator('h3 .project-code-prefix')).toHaveText('(A)');
+  await expect(first.locator('.project-group-summary.is-compact')).toContainText('กลุ่มการตลาด: ยังไม่ระบุกลุ่ม');
+  await expect(first.locator('.km-card-top .km-code-badge')).toHaveCount(0);
+  await expect(first).not.toContainText('REM: A');
+  await expect(first.getByRole('link', { name: '(A) โครงการ A', exact: true })).toHaveAttribute('href', /^\/\?project=A&/);
   await expect(first.getByRole('progressbar')).toHaveAttribute('value', '1');
   await expect(first.getByRole('link', { name: `${review.intake_reviewed} 3 · ${review.intake_staged} 10` })).toHaveAttribute('href', '/website/project/A?tab=faq&phase=A');
   const expand = first.getByRole('button', { name: /รายการตรวจ/ });
@@ -115,7 +142,7 @@ test('actual local viewer dashboard matches the authenticated progress response'
   page.on('request', request => { if (new URL(request.url()).pathname === '/api/hub/v1/admin/projects/progress') reads.push(request.url()); });
   await page.goto('/website?view=projects');
   const dashboard = page.locator('.project-dashboard');
-  await expect(dashboard.locator('.project-summary-row')).toHaveCount(Math.min(10, data.rows.filter((row: { source_review?: { default_scope: boolean } }) => row.source_review?.default_scope !== false).length));
+  await expect(dashboard.locator('.project-summary-row')).toHaveCount(Math.min(12, data.rows.filter((row: { source_review?: { default_scope: boolean } }) => row.source_review?.default_scope !== false).length));
   await expect(dashboard.getByRole('button', { name: `ทั้งหมด ${(await (await page.request.get('/api/hub/v1/admin/projects/progress?view=counts')).json()).data.counts.all}`, exact: true })).toBeVisible();
   await expect(dashboard.getByRole('button', { name: 'เริ่มกรอก', exact: true })).toHaveCount(0);
   expect(reads).toHaveLength(1);
@@ -129,6 +156,12 @@ for (const width of [1440, 844]) {
     const writes = await setup(page, 'publisher', { extraRows: 7, tableLayout: true });
     const scroll = page.getByRole('region', { name: 'ตารางความคืบหน้าโครงการ', exact: true });
     await expect(scroll.locator('.project-summary-row')).toHaveCount(10);
+    // Table rows keep the same title pattern and the full group summary.
+    const identityRow = scroll.locator('.project-summary-row').first();
+    await expect(identityRow.locator('.project-row-identity > div > a').first()).toHaveText('(A) โครงการ A');
+    await expect(identityRow.locator('.project-row-identity > div > a').first().locator('.project-code-prefix')).toHaveText('(A)');
+    await expect(identityRow.locator('.project-group-summary.is-compact')).toHaveCount(0);
+    await expect(identityRow).toContainText(review.rem_group);
     await scroll.scrollIntoViewIfNeeded();
     const identity = scroll.locator('.project-summary-row').first().locator('td').first();
     const before = (await identity.boundingBox())!;

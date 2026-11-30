@@ -35,6 +35,15 @@
     },
     {
       "method": "POST",
+      "path": "/v1/admin/content/translate-inline",
+      "tab": "content_translation",
+      "level": "edit",
+      "entry_roles": ["editor", "admin"],
+      "conditional_h1": false,
+      "source": "apps/api/sena_hub_api/project_content.py"
+    },
+    {
+      "method": "POST",
       "path": "/v1/admin/content/translations/{translation_id}/review",
       "tab": "content_translation",
       "level": "edit",

@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .auth import Actor, failure
 from .content_permissions import require_content, route_class
+from .content_translation import TranslationError, inline_translation
 from .content_workflow import DecisionReason
 
 
@@ -56,6 +57,12 @@ class Domain(Input):
 class TranslationReview(Revision):
     th_version: int = Field(ge=1)
     english: str = Field(min_length=1, max_length=12000, pattern=r'\S')
+
+
+class InlineTranslation(Input):
+    text_th: str = Field(min_length=1, max_length=12000, pattern=r'\S')
+    max_length: int = Field(default=12000, ge=1, le=12000, strict=True)
+    field_key: str | None = None
 
 
 ALLOWED_SCOPE_TYPES = frozenset({'corporate', 'project_group', 'programme'})
@@ -112,6 +119,29 @@ def register_project_content_routes(app, authentication, database):
     @app.get('/v1/admin/content/glossary')
     async def glossary(request: Request, actor: Actor = Depends(staff)):
         return await read(request, actor, 'select hub.glossary_read()')
+
+    async def translation_editor(request: Request, actor: Actor = Depends(authentication)):
+        tabs = request.state.account.get('capabilities', {}).get('tabs', {})
+        if actor.role in ('agency', 'service_consumer') or actor.agency_code or not any(
+            tabs.get(tab, {}).get('edit') is True for tab in ('projects', 'brands', 'knowledge', 'promotions', 'articles')
+        ):
+            raise failure(403, 'content_permission', 'ต้องมีสิทธิ์แก้ไขเนื้อหาเพื่อใช้การแปล')
+        return actor
+
+    @app.post('/v1/admin/content/translate-inline')
+    async def translate_inline(body: InlineTranslation, request: Request, actor: Actor = Depends(translation_editor)):
+        if request.query_params:
+            raise failure(422, 'invalid_filter', 'ไม่รองรับพารามิเตอร์เพิ่มเติมสำหรับการแปล')
+        async with database(request, actor) as db:
+            glossary = await db.fetchval('select hub.inline_translation_glossary()')
+        try:
+            return {'data': await inline_translation(body.text_th, body.max_length, glossary)}
+        except TranslationError as error:
+            if str(error) == 'provider_unavailable':
+                raise failure(503, 'translation_unavailable', 'ยังไม่ได้ตั้งค่าบริการแปล กรุณากรอกภาษาอังกฤษด้วยตนเอง') from None
+            if str(error) == 'provider_timeout':
+                raise failure(504, 'translation_timeout', 'บริการแปลใช้เวลานานเกินไป กรุณาลองอีกครั้งหรือกรอกภาษาอังกฤษด้วยตนเอง') from None
+            raise failure(502, 'translation_failed', 'แปลไม่สำเร็จ กรุณาลองอีกครั้งหรือกรอกภาษาอังกฤษด้วยตนเอง') from None
 
     @app.post('/v1/admin/content/translations/{translation_id}/retry')
     async def translation_retry(translation_id: UUID, body: Revision, request: Request, actor: Actor = Depends(staff)):

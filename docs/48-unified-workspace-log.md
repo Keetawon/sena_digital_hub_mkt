@@ -9963,3 +9963,104 @@ Exact originals and failed-attempt evidence remain under
 `.local/hosted-content-rollout/marketing-20261124/`: `package-r8-fix2/`,
 `extraction-r8-stream/`, `retained-linux-receipts/`, `boundary-guard-v5/` and
 `owner-page-check/`. Six focused diagnostics checks passed before the build.
+
+## FAQ scope hierarchy — migration 0103, 30 November 2026
+
+Incident: opening KM group `C-FLEX-STCRN` > FAQ listed 14 unanswered sub-business
+questions (Ngernsod Jaidee 5, SenX 4, SENA Solar 5). `hub.workspace_faq()` read
+every approved standard question onto every tab (`bank_rows` had no level filter),
+and the project overview turned every composition cell into a task, so the same
+leak reached brand, group and project pages. Separately, the 426 crawled clusters
+were filed by volume: 31 `corporate` and 33 `brand` clusters were project
+questions asked on many pages, LivNex and Solar terms were duplicated per project,
+and `programme`, `business` and `project_group` had zero rows.
+
+Design (docs/47 §4.4, §4.5 and the 30 November section; docs/41 §3.8):
+
+- `hub.faq_questions.owner_scope_id` (nullable). A business-level question belongs
+  to one `hub.businesses.code`; existing `solar_*`, `senx_*` and `ngernsod_*`
+  questions are backfilled as `business` with their owner. Text, status, approval
+  and frozen version payloads are untouched. `hub.save_faq_question_before_scopes`
+  accepts the field, validates the owner against an existing scope of the same
+  level, rejects an explicit owner on a corporate question, keeps the owner when a
+  later edit omits it and clears it on an explicit null. `hub.faq_question_list()`
+  returns `scope_owners` for the bank editor.
+- `hub.workspace_faq()` lists a standard question on `(kind, ref)` only when it is
+  the explicitly selected question, the scope already has its own answer, the
+  question's `default_level` and owner are this scope, or an applicable ancestor
+  answer (or same-level conflict hold) exists. Items carry `own_level`. The
+  project overview lists `missing` tasks for project-level questions only.
+  `hub.compose_project_faq()` skips a question owned by another business, brand,
+  programme or group. One read of `content_faq_rows()` and `content_cluster_rows()`
+  is preserved (the 0101 counter assertions still pass).
+- `staging.faq_clusters` gains `scope_ref`, `macro_key`, `superseded_by`
+  (self reference, `on delete set null`) and `classified_at`.
+  `staging.faq_cluster_scope()` holds the deterministic template rules and
+  `staging.faq_clusters_classify(dry_run)` applies them idempotently: undecided,
+  unmerged clusters only; the largest cluster of each macro topic stays and the
+  other open duplicates point at it. Decided clusters and question-bank
+  suggestions keep their level; no row is deleted, so decisions and candidate
+  membership keep their lineage. The migration runs it once and
+  `staging.replace_faq_clusters()` runs it after every regeneration. Cluster
+  eligibility in `workspace_faq()` matches the owner (`programme` family, business
+  code, corporate) and hides merged duplicates; the intake list hides them, the
+  detail names the remaining cluster and `hub.decide_faq_cluster()` refuses them;
+  `hub.workspace_resolve()` opens the owner tab.
+- Admin: scope badge with what the level owns, «คำถามของระดับนี้» separated from
+  «คำตอบที่สืบทอดมาจากระดับที่สูงกว่า», an empty state per level that points to
+  «เพิ่มคำตอบ FAQ» and the bank, an owner select on business standard questions,
+  owner-aware intake proposals and a merged-duplicate notice.
+
+Verified replay of the 26 November snapshot (426 clusters, private disposable
+PostgreSQL, `node scripts/faq-scope-audit.mjs`): corporate 24 → 6, brand 34 → 4,
+programme 0 → 7, business 0 → 3, project_group 0 → 4, project 368 → 351; 51
+near-duplicates folded into 23 macro topics, 426 → 375 clusters offered. The
+replay reproduces the old heuristic from the Business Sheet export; exact live
+counts need the read-only dry run against the live table after rollout. Export:
+`artifacts/exports/SENA-FAQ-scope-audit-2026-11-30.{json,md,csv}`.
+
+Files: `supabase/migrations/202611300103_faq_scope_hierarchy.sql` (profile
+`supabase/hosted-test/profile.json`), `supabase/tests/faq_scope_hierarchy.sql`
+(registered in `scripts/test-db.mjs`; the 0101 speed fixture now suggests
+corporate-level questions for its corporate clusters), `apps/api/tests/
+test_faq_scope_hierarchy.py` (baseline additions in
+`test_permission_db_baseline.py`), `tests/ui/faq-scope-hierarchy.spec.ts`,
+`apps/admin/components/faq-workspace.tsx`, `faq-bank.tsx`, `faq-intake.tsx`,
+`unified-workspace.css`, `apps/admin/lib/unified-workspace.ts`,
+`scripts/faq-scope-audit.mjs`, `scripts/generate-faq-clusters.py`.
+
+Migration numbering: 0102 (`inline_translation`) is a parallel workstream in the
+same tree; this slice took 0103 and the hosted TEST profile lists both. Nothing
+was committed or pushed; no hosted write was made.
+
+Gates ran on the shared working tree in one chain once the disposable runner
+was free (`.local/faq-scope-gates/`). The Auth-write gate passed before the
+chain (103 migrations, 0 matches), and the disposable runner re-checks it before
+every API, database and browser step.
+
+| Tier | Result | Evidence |
+|---|---|---|
+| Admin typecheck / offline webpack build | Passed | typecheck.log / build.log |
+| Frozen production imports/isolation | 4 passed | production.log |
+| API, new scope test | 3 passed | api-scope.log |
+| API, complete | 2955 passed, 13 skipped and 8 warnings (same counts as 19 November), 857 subtests passed; 1:10:19 | api-full.log |
+| Database, complete | 95 Node checks (66+23+1+5), 53 SQL suites including `faq_scope_hierarchy.sql`, local DW-login isolation, 26 concurrency scenarios across 12 scripts; zero failures/skips | db-full.log |
+| Browser, quick selection (10 specs) | 105 passed, including the 4 FAQ scope tests | ui-scope.log / ui-quick.log |
+| Browser, complete | 794 passed, zero failures/skips; 28.1 min | ui-full-2.log |
+| Local H1 | 69 Node checks; migrations 82-103 attested and replayed; 88 browser checks (78 main + 3 flags + 7 outage) | hosted-h1.log |
+| Hosted TEST profile | 0103 pinned with identical canonical and executed hashes (`b73585245161745916dcef63dba3c81abda81c9fb35e9a12e3cd316197e8c577`), matching the file | `supabase/hosted-test/profile.json` |
+
+`hub.workspace_faq()` stays inside the 0101 budget on the gate's own fixture
+(426 clusters, 20k candidates). The speed suite reports timings by notice rather
+than asserting 500 ms, so the database-gate prefix was replayed on a private
+scratch database, three passes: corporate 34-37 ms and project 262-319 ms, with
+one collection of the cluster and answer rows and none of the candidate rows per
+call.
+
+The first complete browser run was 793 passed and 1 failed. The committed
+`unified-workspace.spec.ts:446` test (inline website decisions, unchanged in this
+slice) timed out at 30 s on its final full-page screenshot after every assertion
+had passed, still "waiting for fonts to load"; both font requests had returned
+200. On the same build the test passed 3 of 3 when run alone, and the complete
+suite passed on the rerun recorded above. It is recorded as a timing flake under
+full-suite load, not a regression.

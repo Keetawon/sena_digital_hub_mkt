@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { JSONContent } from "@tiptap/core";
-import { ArticleEditor, type ArticleReferences } from "./article-editor";
+import { ArticleEditor, type ArticleBody, type ArticleReferences } from "./article-editor";
 import { useHubPermissions } from "./accounts";
 import { ContentWorkflow } from "./content-workflow";
 import { request } from "./hub-request";
@@ -15,14 +15,14 @@ import "./articles.css";
 type Link = { kind: "project" | "brand" | "programme"; ref: string };
 type Metadata = { slug: string; category: string; cover_asset_id: string | null; author: Locales; tags: Locales[]; ai_exposure: Exposure };
 type TextFields = { title: Locales; excerpt: Locales; seo_title: Locales; seo_description: Locales };
-type Draft = Metadata & TextFields & { blocks: JSONContent; links: Link[] };
+type Draft = Metadata & TextFields & { blocks: ArticleBody; links: Link[] };
 type Version = TextFields & { id: string; version_no: number; state: string; blocks: { th: JSONContent; en: JSONContent }; metadata: Metadata; editors: string[]; created_at: string; links?: Link[] };
 type Article = Metadata & { id: string; revision: number; state: string; approved_version_id: string | null; version: Version; links: Link[]; history: Version[]; translations: Translation[]; readiness: { code: string; label: string }[] };
 type ArticleList = { items: { id: string; title: Locales; excerpt: Locales; slug: string; state: string; version_no: number; updated_at: string }[]; total: number; offset: number; limit: number };
 type Preview = { html: string; state: string; readiness: { code: string; label: string }[] };
-const empty: Draft = { slug: "", category: "design", cover_asset_id: null, author: {}, tags: [], ai_exposure: "web_only", title: {}, excerpt: {}, seo_title: {}, seo_description: {}, blocks: { type: "doc", content: [{ type: "paragraph" }] }, links: [] };
+const empty: Draft = { slug: "", category: "design", cover_asset_id: null, author: {}, tags: [], ai_exposure: "web_only", title: {}, excerpt: {}, seo_title: {}, seo_description: {}, blocks: { th: { type: "doc", content: [{ type: "paragraph" }] }, en: { type: "doc", content: [{ type: "paragraph" }] } }, links: [] };
 const states: Record<string, string> = { DRAFT: "ฉบับร่าง", IN_REVIEW: "รอผู้อนุมัติ", APPROVED: "อนุมัติเนื้อหาแล้ว", RETURNED: "ส่งกลับแก้ไข", WITHDRAWN: "ถอนการอนุมัติ" };
-const tabs = { content: "เนื้อหาบทความ", english: "ตรวจภาษาอังกฤษ", preview: "ตัวอย่างบทความ", history: "ประวัติ" };
+const tabs = { content: "เนื้อหาบทความ", preview: "ตัวอย่างบทความ", history: "ประวัติ" };
 const textFields = { title: { label: "ชื่อบทความ", max: 300 }, excerpt: { label: "บทนำ", max: 2000 }, seo_title: { label: "ชื่อสำหรับค้นหา", max: 300 }, seo_description: { label: "คำอธิบายสำหรับค้นหา", max: 1000 } };
 function plainText(node: JSONContent): string { return node.text ?? (node.content ?? []).map(plainText).filter(Boolean).join(node.type === "paragraph" || node.type === "heading" ? "" : "\n"); }
 
@@ -42,6 +42,7 @@ export function ArticlesWorkspace() {
   const [linkKind, setLinkKind] = useState<Link["kind"]>("project"), [linkRef, setLinkRef] = useState("");
   const location = useContentLocation(dirty || translationDirty || pending || workflowBusy);
   const selected = location.params.get("article"), query = location.params.get("q") ?? "";
+  const reviewRequested = location.params.get("translation_review") === "1";
   const offset = Math.min(100000, Math.max(0, Number(location.params.get("offset")) || 0));
   const loadList = useCallback(async () => {
     setList(await request<ArticleList>(`v1/admin/articles?${new URLSearchParams({ q: query, offset: String(offset), limit: "25" })}`));
@@ -49,13 +50,13 @@ export function ArticlesWorkspace() {
   useEffect(() => { let active = true; request<ArticleReferences>("v1/admin/articles/references").then(value => { if (active) setReferences(value); }).catch(error => { if (active) setError(errorMessage(error)); }); return () => { active = false; }; }, []);
   useEffect(() => { let active = true; loadList().catch(error => { if (active) setError(errorMessage(error)); }); return () => { active = false; }; }, [loadList]);
   useEffect(() => {
-    let active = true; setCurrent(null); setDraft(null); setPreview(null); setDirty(false); setTab("content"); setError("");
+    let active = true; setCurrent(null); setDraft(null); setPreview(null); setDirty(false); setTab(reviewRequested && selected !== "new" ? "history" : "content"); setError("");
     if (selected === "new") {
       if (canEdit) setDraft(structuredClone(empty));
       else setError("บัญชีนี้ไม่มีสิทธิ์สร้างบทความ ข้อความที่คุณกรอกเก็บไว้ในรายการกู้คืน");
     } else if (selected) request<Article>(`v1/admin/articles/${selected}`).then(value => { if (active) setCurrent(value); }).catch(error => { if (active) setError(errorMessage(error)); });
     return () => { active = false; };
-  }, [selected, canEdit]);
+  }, [selected, canEdit, reviewRequested]);
   useEffect(() => {
     let active = true; setPreview(null);
     if (current && tab === "preview" && !draft) request<Preview>(`v1/admin/articles/${current.id}/preview?locale=${locale}`)
@@ -66,12 +67,12 @@ export function ArticlesWorkspace() {
     if (selected && selected !== "new") setCurrent(await request<Article>(`v1/admin/articles/${selected}`));
     await loadList();
   }, [selected, loadList]);
-  function change(patch: Partial<Draft>) { if (draft && canEdit) { setDraft({ ...draft, ...patch }); setDirty(true); } }
+  function change(patch: Partial<Draft>) { if (draft && canEdit) { setDraft(current => current ? { ...current, ...patch } : current); setDirty(true); } }
   function edit() {
     if (!current || !canEdit || pending || workflowBusy || translationDirty) return;
     setDraftRevision(current.revision);
     const v = current.version;
-    setDraft({ ...v.metadata, title: v.title, excerpt: v.excerpt, seo_title: v.seo_title, seo_description: v.seo_description, blocks: v.blocks.th, links: current.links });
+    setDraft({ ...v.metadata, title: v.title, excerpt: v.excerpt, seo_title: v.seo_title, seo_description: v.seo_description, blocks: v.blocks, links: current.links });
     setDirty(false); setTab("content"); setError(""); setNotice("");
   }
   async function acceptWriting(key: keyof TextFields, acceptance: WritingAcceptance) {
@@ -81,7 +82,7 @@ export function ArticlesWorkspace() {
     try {
       await request(`v1/admin/articles/${current.id}`, "PUT", { expected_revision: acceptance.expectedDraft.revision, content: {
         ...v.metadata, title: v.title, excerpt: v.excerpt, seo_title: v.seo_title, seo_description: v.seo_description,
-        blocks: v.blocks.th, links: current.links, [key]: { ...v[key], [acceptance.language]: acceptance.after } } });
+        blocks: v.blocks, links: current.links, [key]: { ...v[key], [acceptance.language]: acceptance.after } } });
       await reloadCurrent(); setDraft(null); setDirty(false);
     } finally { setPending(false); }
   }
@@ -91,7 +92,7 @@ export function ArticlesWorkspace() {
     try {
       const saved = await request<{ id: string }>(current ? `v1/admin/articles/${current.id}` : "v1/admin/articles", current ? "PUT" : "POST", current ? { expected_revision: draftRevision, content: draft } : draft);
       setCurrent(await request<Article>(`v1/admin/articles/${saved.id}`)); setDraft(null); setDirty(false);
-      location.navigate({ article: saved.id }, true); await loadList(); setNotice("บันทึกฉบับร่างแล้ว ตรวจภาษาอังกฤษก่อนส่งตรวจ");
+      location.navigate({ article: saved.id }, true); await loadList(); setNotice("บันทึกฉบับร่างแล้ว");
     } catch (error) { setError(errorMessage(error)); } finally { setPending(false); }
   }
   async function review(decision: "submit" | "approve" | "return" | "withdraw") {
@@ -118,11 +119,11 @@ export function ArticlesWorkspace() {
       {tab === "content" && (draft ? <form ref={form} inert={workflowBusy} onSubmit={event => { event.preventDefault(); void save(); }}><fieldset disabled={!canEdit || pending} className="content-form">
         <label className="content-input">ชื่อในที่อยู่เว็บ<input required value={draft.slug} maxLength={120} pattern="[a-z0-9][a-z0-9\-]{0,119}" onChange={event => change({ slug: event.target.value })} /><span className="field-help">ใช้ตัวอักษรอังกฤษเล็ก ตัวเลข และขีดกลาง</span></label>
         <label className="content-input">หมวดบทความ<select value={draft.category} onChange={event => change({ category: event.target.value })}>{references?.categories.map(row => <option key={row.code} value={row.code}>{row.label.th || row.code}</option>)}</select></label>
-        {Object.entries(textFields).map(([key, field]) => <BilingualInput key={key} id={`article-${key}`} label={field.label} field={catalog?.items.find(item => item.field_key === `article.${key}`)} value={draft[key as keyof TextFields]} maxLength={field.max} rows={key === "excerpt" ? 3 : 2} onChange={value => change({ [key]: value })} />)}
+        {Object.entries(textFields).map(([key, field]) => <BilingualInput key={key} id={`article-${key}`} label={field.label} fieldKey={`article.${key}`} canEdit={canEdit} disabled={pending || workflowBusy} field={catalog?.items.find(item => item.field_key === `article.${key}`)} value={draft[key as keyof TextFields]} maxLength={field.max} rows={key === "excerpt" ? 3 : 2} onChange={value => change({ [key]: value })} />)}
         <ArticleEditor value={draft.blocks} onChange={blocks => change({ blocks })} disabled={!canEdit || pending || workflowBusy} references={references} canReadProjects={canProjects} />
         <label className="content-input">ภาพปก<select value={draft.cover_asset_id ?? ""} onChange={event => change({ cover_asset_id: event.target.value || null })}><option value="">ยังไม่เลือกภาพปก</option>{draft.cover_asset_id && !references?.images.some(row => row.id === draft.cover_asset_id) && <option value={draft.cover_asset_id}>ภาพที่เลือกไว้ · ตรวจสิทธิ์อีกครั้งก่อนส่งตรวจ</option>}{references?.images.map(row => <option key={row.id} value={row.id}>{row.alt_text.th || row.caption.th || row.original_filename}</option>)}</select></label>
-        <BilingualInput id="article-author" label="ผู้เขียน" value={draft.author} maxLength={200} rows={1} onChange={author => change({ author })} />
-        <section aria-label="ป้ายกำกับบทความ"><h3>ป้ายกำกับ</h3>{draft.tags.map((tag, index) => <div className="article-tag" key={index}><BilingualInput id={`article-tag-${index}`} label={`ป้ายกำกับ ${index + 1}`} value={tag} maxLength={100} rows={1} onChange={value => change({ tags: draft.tags.map((item, at) => at === index ? value : item) })} /><button type="button" className="button secondary" onClick={() => change({ tags: draft.tags.filter((_, at) => at !== index) })}>ลบป้ายกำกับ {index + 1}</button></div>)}<button type="button" className="button secondary" disabled={draft.tags.length >= 20} onClick={() => change({ tags: [...draft.tags, {}] })}>เพิ่มป้ายกำกับ</button></section>
+        <BilingualInput id="article-author" fieldKey="article.author" canEdit={canEdit} disabled={pending || workflowBusy} label="ผู้เขียน" value={draft.author} maxLength={200} rows={1} onChange={author => change({ author })} />
+        <section aria-label="ป้ายกำกับบทความ"><h3>ป้ายกำกับ</h3>{draft.tags.map((tag, index) => <div className="article-tag" key={`${draft.tags.length}:${index}`}><BilingualInput id={`article-tag-${index}`} fieldKey="article.tags" canEdit={canEdit} disabled={pending || workflowBusy} label={`ป้ายกำกับ ${index + 1}`} value={tag} maxLength={100} rows={1} onChange={value => change({ tags: draft.tags.map((item, at) => at === index ? value : item) })} /><button type="button" className="button secondary" onClick={() => change({ tags: draft.tags.filter((_, at) => at !== index) })}>ลบป้ายกำกับ {index + 1}</button></div>)}<button type="button" className="button secondary" disabled={draft.tags.length >= 20} onClick={() => change({ tags: [...draft.tags, {}] })}>เพิ่มป้ายกำกับ</button></section>
         <ExposureInput value={draft.ai_exposure} onChange={ai_exposure => change({ ai_exposure })} />
         <section className="article-links" aria-label="เนื้อหาที่เกี่ยวข้อง"><h3>เชื่อมโยงเนื้อหา</h3><ul>{draft.links.map(link => <li key={`${link.kind}:${link.ref}`}><span>{linkLabel(link)}</span><button type="button" className="button secondary" onClick={() => change({ links: draft.links.filter(item => item !== link) })}>เอาลิงก์ออก</button></li>)}</ul>
           <label className="content-input">ชนิดลิงก์<select value={linkKind} onChange={event => { setLinkKind(event.target.value as Link["kind"]); setLinkRef(""); }}><option value="project">โครงการ</option><option value="brand">แบรนด์</option><option value="programme">โครงการบริการ</option></select></label>
@@ -144,7 +145,7 @@ export function ArticlesWorkspace() {
         maxLength={textFields[key].max} disabled={pending || translationDirty || Array.from(workflowOwners).some(owner => owner !== "writing:" + key)}
         onActivityChange={active => workflowEditing("writing:" + key, active)} onAccept={value => acceptWriting(key, value)} />)}
       {current && tab === "content" && <ContentWorkflow target={{ kind: "article", identity: { id: current.id } }} label={current.version.title.th || current.slug} revision={draft ? draftRevision : current.revision} submitDisabled={current.readiness.length > 0} disabled={pending || translationDirty || workflowOwners.size > 0 && !workflowOwners.has("article:" + current.id)} draft={draft ? { dirty: true, valid: canEdit && Boolean(draft.slug && draft.title.th?.trim()), sourceStamp: { revision: draftRevision }, getChanges: () => form.current?.reportValidity() ? draft : null } : undefined} onEditingChange={value => workflowEditing("article:" + current.id, value)} onChanged={async () => { await reloadCurrent(); setDraft(null); setDirty(false); }} onReload={async () => { await reloadCurrent(); setDraft(null); setDirty(false); }} />}
-      {tab === "english" && current && <TranslationReviewPanel items={current.translations} fields={catalog?.items ?? []} canEdit={canEdit && !pending && !workflowBusy} onChanged={reloadCurrent} onEditingChange={setTranslationDirty} />}
+      {tab === "history" && current && <details open={reviewRequested || undefined}><summary>ตรวจและยืนยันคำแปลภาษาอังกฤษ</summary><TranslationReviewPanel items={current.translations} fields={catalog?.items ?? []} canEdit={canEdit && !pending && !workflowBusy} onChanged={reloadCurrent} onEditingChange={setTranslationDirty} /></details>}
       {tab === "preview" && current && <section aria-label="ตัวอย่างบทความภายใน"><label className="content-input">ภาษาตัวอย่าง<select value={locale} onChange={event => setLocale(event.target.value as "th" | "en")}><option value="th">ไทย</option><option value="en">อังกฤษ</option></select></label><p className="field-help">ตัวอย่างสำหรับตรวจเนื้อหาใน Hub อ้างอิงข้อมูลปัจจุบันที่คุณมีสิทธิ์อ่าน</p>{preview ? <div className="article-preview" dangerouslySetInnerHTML={{ __html: preview.html }} /> : <p role="status">กำลังเตรียมตัวอย่าง…</p>}</section>}
       {tab === "history" && current && <section aria-label="ประวัติบทความ"><h3>ประวัติฉบับที่บันทึก</h3><p className="field-help">แสดง 30 ฉบับล่าสุด</p>{current.history.map(version => <details className="content-card" key={version.id}><summary>ฉบับ {version.version_no} · {states[version.state]} · {contentDate(version.created_at)}</summary><h4>{version.title.th}</h4><p>{version.excerpt.th}</p><p className="content-preserve">{plainText(version.blocks.th)}</p><h4 lang="en">{version.title.en}</h4><p lang="en" className="content-preserve">{plainText(version.blocks.en)}</p><p>ผู้เขียน: {version.metadata.author.th || "ยังไม่ระบุ"}</p><p>ลิงก์ที่บันทึก: {version.links?.map(linkLabel).join(" · ") || "ไม่มี"}</p></details>)}</section>}
     </section>}

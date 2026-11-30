@@ -10,12 +10,13 @@ import { projectGroupReviewText as review } from "@/lib/project-group-review-cop
 import { request } from "./hub-request";
 import { EntityThumbnail, type Thumbnail } from "./entity-thumbnail";
 import { KmCoverPlate } from "./km-hubs";
+import { ProjectTitle } from "./project-title";
 import { CompletenessBar } from "./completeness-bar";
 import { PublicWebsiteSource, type WebsiteSource } from "./public-website-source";
 import { DashboardTiles } from "./dashboard-tiles";
 import { ProjectSourceReview, ProjectGroupSummary, SourceStatusFilter, type SourceReview, type ProjectGroupInfo } from "./project-source-review";
 import { ProjectGroups, groupLabel, type GroupStatus } from "./project-groups";
-import { WorkspaceBack, WorkspacePagination, pageNumber, pageSizeNumber, projectHref, useListQuery } from "./workspace-navigation";
+import { CARD_PAGE_SIZES, WorkspaceBack, WorkspacePagination, cardPageSizeNumber, pageNumber, projectHref, useListQuery } from "./workspace-navigation";
 import "./brand-admin.css";
 import "./project-groups.css";
 import "./project-dashboard.css";
@@ -199,7 +200,7 @@ export function ProjectDashboard({ role, onStart }: { role: LocalRole; onStart: 
     groupsView = query.get("view") === "groups";
   const layout = query.get("playout") === "table" || (Boolean(selectedGroupState) && query.get("playout") !== "cards") ? "table" : "cards";
   const page = pageNumber(query.get("pp")),
-    size = pageSizeNumber(query.get("ps"));
+    size = cardPageSizeNumber(query.get("ps"));
   const parameters = new URLSearchParams({
     page: String(page),
     size: String(size),
@@ -284,6 +285,7 @@ export function ProjectDashboard({ role, onStart }: { role: LocalRole; onStart: 
         page={current}
         pages={pages}
         size={size}
+        sizes={CARD_PAGE_SIZES}
         onChange={(next, count) => {
           update({ pp: next, ps: count });
           if (position === "bottom") {
@@ -446,14 +448,13 @@ export function ProjectDashboard({ role, onStart }: { role: LocalRole; onStart: 
                               <div>
                                 <div className="km-meta-row" style={{ marginBottom: "4px" }}>
                                   <span className="km-stat-chip">{row.brand_name || "ยังไม่ระบุแบรนด์"}</span>
-                                  <span className="km-code-badge">REM: {row.rem_project_id}</span>
                                 </div>
                                 <h3>
-                                  {row.public_project_id ? <a href={projectHref(row.public_project_id, href)}>{row.name}</a> : <strong>{row.name}</strong>}
+                                  {row.public_project_id ? <a href={projectHref(row.public_project_id, href)}><ProjectTitle code={row.rem_project_id} name={row.name} /></a> : <strong><ProjectTitle code={row.rem_project_id} name={row.name} /></strong>}
                                 </h3>
                               </div>
                             </div>
-                            <ProjectGroupSummary value={row} />
+                            <ProjectGroupSummary value={row} compact />
                           </div>
 
                           <div className="km-stat-chips" aria-label="ข้อมูลสำคัญโครงการ">
@@ -641,7 +642,7 @@ export function ProjectDashboard({ role, onStart }: { role: LocalRole; onStart: 
                                     </button>
                                     <EntityThumbnail name={row.name} image={row.thumbnail} fallback={row.brand_logo} brandKey={row.rem_brand_id} />
                                     <div>
-                                      {row.public_project_id ? <a href={projectHref(row.public_project_id, href)}>{row.name}</a> : <strong>{row.name}</strong>}
+                                      {row.public_project_id ? <a href={projectHref(row.public_project_id, href)}><ProjectTitle code={row.rem_project_id} name={row.name} /></a> : <strong><ProjectTitle code={row.rem_project_id} name={row.name} /></strong>}
                                       <p className="source-code">
                                         {review.phase_id} <code>{JSON.stringify(row.rem_project_id)}</code> · {row.brand_name || "ยังไม่ระบุแบรนด์"}
                                       </p>

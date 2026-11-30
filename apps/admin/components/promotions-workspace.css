@@ -271,22 +271,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.promo-unified-form .content-grid > :has(
-  #promotion-campaign-name,
-  #promotion-unit-note,
-  #promotion-highlight,
-  [id^="promotion-benefit-label-"],
-  #promotion-title,
-  #promotion-summary,
-  #promotion-conditions_public,
-  #promotion-legal_terms,
-  #promotion-disclaimer,
-  #promotion-title-en,
-  #promotion-summary-en,
-  #promotion-conditions_public-en,
-  #promotion-legal_terms-en,
-  #promotion-disclaimer-en
-) {
+.promo-unified-form .content-grid > .content-bilingual {
   grid-column: 1 / -1;
 }
 

@@ -93,16 +93,24 @@ test('brand cards keep the project count and direct project lists preserve exact
   await page.goto('/website?view=projects&group_state=marketing_reference&group=MARKETING-G&rem_brand=00025&playout=table');
   expect(new URL(page.url()).searchParams.get('rem_brand')).toBe('00025');
   expect(new URL(page.url()).searchParams.get('group')).toBe('MARKETING-G');
-  await expect(page.locator('.project-dashboard tbody tr')).toHaveCount(10);
+  await expect(page.locator('.project-dashboard tbody tr')).toHaveCount(12);
   await expect(page.locator('.project-dashboard')).not.toContainText('OTHER-BRAND');
   await page.locator('#projects-top-page').selectOption('2');
-  await expect(page.locator('.project-dashboard tbody tr')).toHaveCount(3);
+  await expect(page.locator('.project-dashboard tbody tr')).toHaveCount(1);
+  await page.locator('#projects-top-page').selectOption('1');
+  await expect(page.locator('.project-dashboard tbody tr')).toHaveCount(12);
   await page.screenshot({ path: 'artifacts/group-project-list.png', fullPage: true });
-  await page.getByRole('link', { name: 'โครงการ P11', exact: true }).click();
+  // The row title leads with the project code: (รหัสโครงการ) ชื่อโครงการ.
+  const rowTitle = page.locator('.project-summary-row').filter({ hasText: 'P11' }).first();
+  await expect(rowTitle.locator('.project-code-prefix').first()).toHaveText('(P11)');
+  await page.getByRole('link', { name: '(P11) โครงการ P11', exact: true }).click();
   await expect(page.locator('#workspace-tab-data')).toBeVisible();
+  // The workspace heading leads with the phase code; the separate code badge is gone.
+  await expect(page.locator('.unified-workspace > .workspace-heading h1')).toHaveText('(P11) โครงการ P11');
+  await expect(page.locator('.workspace-meta-strip .km-code-badge')).toHaveCount(0);
   await expect(page.getByLabel('ชื่อคอมเมอเชียลที่ใช้สื่อสาร (ไทย)')).toBeDisabled();
   await page.getByRole('link', { name: 'กลับรายการก่อนหน้า', exact: true }).click();
-  await expect(page.locator('#projects-top-page')).toHaveValue('2');
+  await expect(page.locator('#projects-top-page')).toHaveValue('1');
   expect(writes).toEqual([]);
 });
 
@@ -143,7 +151,7 @@ test('project table has a sticky header, pagination and no mobile document overf
   await page.setViewportSize({ width: 1280, height: 1000 });
   await fixture(page, 'viewer');
   await page.goto('/website?view=projects&playout=table');
-  await expect(page.locator('.project-dashboard tbody tr')).toHaveCount(10);
+  await expect(page.locator('.project-dashboard tbody tr')).toHaveCount(12);
   const header = page.locator('.project-progress-table th').first();
   expect(await header.evaluate(element => getComputedStyle(element).position)).toBe('sticky');
   await page.setViewportSize({ width: 390, height: 844 });
@@ -161,6 +169,13 @@ test('marketing names are shown in rows and filters while REM differences are fl
   const row = page.locator('.project-summary-row').first();
   await expect(row).toContainText('กลุ่มการตลาด: MARKETING-G · กลุ่มจำลอง');
   await expect(row).toContainText('รหัสกลุ่มไม่ตรงกัน · REM: G');
+  // The project code leads the card title; the group block stays in the row as quiet secondary metadata.
+  await expect(row.locator('h3 .project-code-prefix')).toHaveText(/^\(.+\)$/);
+  await expect(row.locator('h3')).toHaveText(/^\(.+\) .+/);
+  await expect(row.locator('.project-group-summary.is-compact')).toContainText('กลุ่มการตลาด: MARKETING-G · กลุ่มจำลอง');
+  await expect(row.locator('.project-group-summary.is-compact')).toContainText('รหัสกลุ่มไม่ตรงกัน · REM: G');
+  await expect(row.locator('.km-card-top .km-code-badge')).toHaveCount(0);
+  await expect(row.locator('.project-group-summary:not(.is-compact)')).toHaveCount(0);
   await page.getByLabel('กลุ่มการตลาด', {exact:true}).selectOption('MARKETING-G ');
   await expect(page.locator('.project-summary-row')).toHaveCount(1);
   await expect(page.locator('.project-summary-row')).toContainText('SPACE');

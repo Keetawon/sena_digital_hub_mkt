@@ -106,11 +106,20 @@ for (const width of [1280, 390]) {
     test.setTimeout(90000);
     await page.setViewportSize({ width, height: 900 }); await persona(page, 'editor');
     const key = `synthetic_ui_${width}`, question = `แนวคิดของ SENA ทดสอบ ${width} คืออะไร`, english = `What is the SENA concept ${width}?`;
+    await page.route('**/content/translate-inline', route => {
+      const input = route.request().postDataJSON();
+      const expected = input.field_key === 'question.question_template' ? [question, english] :
+        ['SENA ให้ความสำคัญกับการอยู่อาศัยที่สะดวกสบาย', 'SENA focuses on comfortable living.'];
+      expect(input.text_th).toBe(expected[0]);
+      return route.fulfill({ json: { data: { english: expected[1] } } });
+    });
     await page.goto('/faq?tab=bank');
     await page.getByRole('button', { name: 'เสนอคำถามใหม่', exact: true }).click();
     await page.getByLabel('รหัสคำถาม', { exact: true }).fill(key);
     await page.getByLabel('ระดับคำตอบเริ่มต้น').selectOption('corporate');
-    await page.locator('#bank-question-th').fill(question); await page.locator('#bank-question-en').fill(english);
+    await page.locator('#bank-question-th').fill(question);
+    await page.locator('.content-bilingual').filter({ has: page.locator('#bank-question-en') }).getByRole('button', { name: 'แปลเป็นภาษาอังกฤษ' }).click();
+    await expect(page.locator('#bank-question-en')).toHaveValue(english);
     await page.getByRole('button', { name: 'บันทึกข้อเสนอคำถาม', exact: true }).click();
     await expect(page.getByRole('heading', { name: question, exact: true })).toBeVisible();
     expect((await page.request.post(`${api}/faq/questions/${key}/approve`, { headers, data: { expected_revision: 1, decision: 'approved' } })).status()).toBe(403);
@@ -123,7 +132,8 @@ for (const width of [1280, 390]) {
     await page.locator(`[data-workspace-question="${key}"]`).getByRole('button', { name: workspaceText.newFaq, exact: true }).click();
     await expect(page.getByLabel('คำถามมาตรฐานที่อนุมัติแล้ว')).toHaveValue(key);
     await page.locator('#faq-short_answer-th').fill('SENA ให้ความสำคัญกับการอยู่อาศัยที่สะดวกสบาย');
-    await page.locator('#faq-short_answer-en').fill('SENA focuses on comfortable living.');
+    await page.locator('.content-bilingual').filter({ has: page.locator('#faq-short_answer-en') }).getByRole('button', { name: 'แปลเป็นภาษาอังกฤษ' }).click();
+    await expect(page.locator('#faq-short_answer-en')).toHaveValue('SENA focuses on comfortable living.');
     await page.locator('#faq-detail-th').fill('เนื้อหาสมมติสำหรับตรวจหน้าจอเท่านั้น');
     await page.getByLabel('แหล่งอ้างอิงใหม่', { exact: true }).fill('หลักฐานการตลาดสมมติ');
     await page.getByLabel('ลิงก์แหล่งอ้างอิง', { exact: true }).fill('https://example.com/marketing');
@@ -135,7 +145,8 @@ for (const width of [1280, 390]) {
     await fits(page); await page.screenshot({ path: `artifacts/project-content-phase2/faq-preview-${width}.png`, fullPage: true });
     await page.getByRole('button', { name: 'แหล่งข้อมูล', exact: true }).click();
     await expect(page.getByText('หลักฐานการตลาดสมมติ', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'ภาษาอังกฤษ', exact: true }).click();
+    await page.getByRole('button', { name: 'ประวัติ', exact: true }).click();
+    await page.getByText('ตรวจและยืนยันคำแปลภาษาอังกฤษ', { exact: true }).click();
     for (const [label, value] of [['คำถาม', english], ['คำตอบสั้น', 'SENA focuses on comfortable living.']]) {
       const item = page.getByRole('article').filter({ has: page.getByRole('heading', { name: label, exact: true }) });
       await item.getByRole('button', { name: 'ตรวจคำแปล', exact: true }).click();

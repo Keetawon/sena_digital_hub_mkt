@@ -100,8 +100,11 @@ test('2.2 KM กลุ่มโครงการ shows member projects & phase 
     await page.goto('/website?view=groups');
     await expect(page.getByRole('heading', { name: 'KM กลุ่มโครงการ (Project Group)', exact: true })).toBeVisible();
     await expect(page.getByText('2 เฟส / โครงการ', { exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'เฟล็กซี่ สาทร - เจริญนคร เฟส 1 · CNK-P1', exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'เฟล็กซี่ สาทร - เจริญนคร เฟส 2 · CNK-P2', exact: true })).toBeVisible();
+    // Member pills lead with the phase code: (รหัสโครงการ) ชื่อโครงการ.
+    await expect(page.getByRole('link', { name: '(CNK-P1) เฟล็กซี่ สาทร - เจริญนคร เฟส 1', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: '(CNK-P2) เฟล็กซี่ สาทร - เจริญนคร เฟส 2', exact: true })).toBeVisible();
+    await expect(page.locator('.km-member-list .project-code-prefix')).toHaveText(['(CNK-P1)', '(CNK-P2)']);
+    await expect(page.locator('.km-member-list')).not.toContainText('· CNK-P');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
 
@@ -111,10 +114,29 @@ test('2.2 KM กลุ่มโครงการ shows member projects & phase 
   await expect(page.getByText('โครงการสมาชิกและเฟสในกลุ่มนี้ (2 เฟส)', { exact: true })).toBeVisible();
   await expect(page.locator('.workspace-phase-picker')).toHaveCount(0);
   await expect(page.locator('#section-body-section\\.group_location-th')).toBeVisible();
-  await page.locator('#section-body-section\\.group_overview-th').fill('คอนโดใกล้รถไฟฟ้าเชื่อมต่อสาทร รองรับทั้งเฟส 1 และเฟส 2');
+  const thai = 'คอนโดใกล้รถไฟฟ้าเชื่อมต่อสาทร รองรับทั้งเฟส 1 และเฟส 2';
+  const english = 'Condominiums near transit to Sathorn in phases 1 and 2';
+  const thaiInput = page.locator('#section-body-section\\.group_overview-th');
+  const englishInput = page.locator('#section-body-section\\.group_overview-en');
+  const translate = page.locator('[data-workspace-field="section.group_overview"]')
+    .getByRole('button', { name: 'แปลเป็นภาษาอังกฤษ', exact: true });
+  await page.route('**/api/hub/v1/admin/content/translate-inline', route => {
+    expect(route.request().postDataJSON()).toEqual({ text_th: thai, field_key: 'section.group_overview', max_length: 12000 });
+    return route.fulfill({ json: { data: { english, model: 'test', glossary_applied: 0 } } });
+  });
+  await expect(translate).toBeDisabled();
+  await thaiInput.fill(thai);
+  await englishInput.fill('Previously entered translation');
+  await translate.click();
+  await expect(englishInput).toHaveValue(english);
+  await page.getByRole('button', { name: 'ย้อนค่าก่อนแปล', exact: true }).click();
+  await expect(englishInput).toHaveValue('Previously entered translation');
+  await translate.click();
+  await expect(englishInput).toHaveValue(english);
+  expect(savedGroupBody).toBeNull();
   await page.getByRole('button', { name: 'บันทึกเนื้อหา', exact: true }).click();
-  await expect(page.locator('#section-body-section\\.group_overview-th')).toHaveValue('คอนโดใกล้รถไฟฟ้าเชื่อมต่อสาทร รองรับทั้งเฟส 1 และเฟส 2');
-  expect((savedGroupBody as any)?.changes?.body?.th).toBe('คอนโดใกล้รถไฟฟ้าเชื่อมต่อสาทร รองรับทั้งเฟส 1 และเฟส 2');
+  await expect(thaiInput).toHaveValue(thai);
+  expect((savedGroupBody as any)?.changes?.body).toEqual({ th: thai, en: english });
 });
 
 test('2.4 KM องค์กรและธุรกิจอื่น pins Corporate SENA and programmes cleanly in light and dark', async ({ page }) => {
@@ -222,7 +244,8 @@ test('2.5 Project and corporate workspaces support category deep links and FAQ f
       await expect(page.locator('h1:visible')).toHaveCount(1);
       await expect(page.locator('.workspace-tab-step, .km-step-groups, .km-substep-bar, .workspace-flow-footer')).toHaveCount(0);
       const categories = page.getByRole('navigation', { name: 'ส่วนเนื้อหา' });
-      await expect(categories.getByRole('button')).toHaveCount(6);
+      await expect(categories.getByRole('button')).toHaveCount(5);
+      await expect(categories.getByRole('button', { name: /คำแปล/ })).toHaveCount(0);
       await categories.getByRole('button', { name: 'แนวคิด จุดขาย และข้อมูลจำเพาะ' }).click();
       await expect(page).toHaveURL(/section=story_specs/);
       await page.getByRole('button', { name: 'อาคาร', exact: true }).click();

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { useHubPermissions } from "./accounts";
 import { capabilityKey } from "@/lib/hub-permissions";
 import { request } from "./hub-request";
@@ -188,13 +189,96 @@ export function ContentLabel({ htmlFor, field, children }: { htmlFor?: string; f
 export function ExposureInput({ value, onChange }: { value: Exposure; onChange: (value: Exposure) => void }) {
   return <label data-workspace-field="ai_exposure" tabIndex={-1} className="content-input">ใช้ข้อมูลนี้ในช่องทางใด<select value={value} onChange={event => onChange(event.target.value as Exposure)}>{Object.entries(exposureLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>;
 }
-export function BilingualInput({ id, field, label, value, onChange, rows = 3, maxLength = field?.validation.max_length ?? 12000, translationHint = true, titledCard = false }: {
-  id: string; field?: ContentField; label?: string; value: Locales; onChange: (value: Locales) => void; rows?: number; maxLength?: number; translationHint?: boolean; titledCard?: boolean;
+export function InlineTranslateButton({ thaiText, englishText, fieldKey, maxLength = 12000, disabled = false, canEdit = true, singleLine = false, onTranslated }: {
+  thaiText: string; englishText: string; fieldKey?: string; maxLength?: number;
+  disabled?: boolean; canEdit?: boolean; singleLine?: boolean; onTranslated: (english: string) => void;
 }) {
-  return <div className="content-bilingual"><div className="content-input">{titledCard ? <label htmlFor={`${id}-th`}>เนื้อหาภาษาไทย</label> : <ContentLabel htmlFor={`${id}-th`} field={field}>{label ?? field?.label.th}</ContentLabel>}
-    <textarea id={`${id}-th`} rows={rows} maxLength={maxLength} value={value.th ?? ""} onChange={event => onChange({ ...value, th: event.target.value })} /></div>
-    <div className="content-input"><label htmlFor={`${id}-en`}>{titledCard ? "เนื้อหาภาษาอังกฤษ (English)" : `${label ?? field?.label.th} (ภาษาอังกฤษ)`}</label><textarea id={`${id}-en`} rows={rows} maxLength={maxLength} lang="en" value={value.en ?? ""} onChange={event => onChange({ ...value, en: event.target.value })} />
-      {translationHint && <p className="field-help">บันทึกคำแปลที่มีอยู่ได้ แล้วตรวจยืนยันในแท็บภาษาอังกฤษ</p>}</div></div>;
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const [undo, setUndo] = useState<{ before: string; after: string } | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const latest = useRef({ thaiText, englishText, disabled, canEdit, onTranslated, fieldKey, maxLength });
+  const blockedReason = !thaiText.trim() ? "กรอกภาษาไทยก่อนเพื่อแปล"
+    : thaiText.length > 12000 ? "แปลได้ครั้งละไม่เกิน 12,000 ตัวอักษร" : "";
+  useLayoutEffect(() => {
+    latest.current = { thaiText, englishText, disabled, canEdit, onTranslated, fieldKey, maxLength };
+  });
+
+  async function translate() {
+    const source = latest.current;
+    const control = button.current;
+    if (pending || !control || control.matches(":disabled") || !source.thaiText.trim()) return;
+    setPending(true);
+    setError("");
+    try {
+      const result = await request<{ english: string }>("v1/admin/content/translate-inline", "POST", {
+        text_th: source.thaiText,
+        max_length: Math.min(source.maxLength, 12000),
+        field_key: source.fieldKey,
+      });
+      if (button.current !== control) return;
+      const current = latest.current;
+      if (!current.canEdit || current.disabled || control.closest("[inert], fieldset:disabled")) return;
+      if (current.thaiText !== source.thaiText || current.englishText !== source.englishText || current.fieldKey !== source.fieldKey || current.maxLength !== source.maxLength) {
+        setError("ข้อความเปลี่ยนระหว่างแปล กดแปลอีกครั้งเพื่อใช้ข้อความล่าสุด");
+        return;
+      }
+      const english = singleLine ? result.english.replace(/[\r\n]+/g, " ") : result.english;
+      if (english !== source.englishText) {
+        // Different fields in the same form can finish during one React batch.
+        // Commit each result so the next field sees the latest shared draft.
+        flushSync(() => {
+          setUndo({ before: source.englishText, after: english });
+          current.onTranslated(english);
+        });
+      }
+    } catch (problem) {
+      if (button.current === control) setError(errorMessage(problem));
+    } finally {
+      if (button.current === control) setPending(false);
+    }
+  }
+
+  if (!canEdit) return null;
+  return <div className="inline-translation">
+    <button ref={button} className="button secondary" type="button"
+      disabled={disabled || pending || Boolean(blockedReason)} title={blockedReason || undefined}
+      onClick={() => void translate()}>{pending ? "กำลังแปล…" : "แปลเป็นภาษาอังกฤษ"}</button>
+    {blockedReason && <span className="field-help">{blockedReason}</span>}
+    {undo && englishText === undo.after && <button className="button secondary" type="button" disabled={disabled || pending}
+      onClick={() => { onTranslated(undo.before); setUndo(null); setError(""); }}>ย้อนค่าก่อนแปล</button>}
+    {pending && <span className="inline-translation-status" role="status">กำลังแปลภาษาไทยเป็นภาษาอังกฤษ</span>}
+    {error && <p className="inline-translation-error field-help" role="alert">{error}</p>}
+  </div>;
+}
+
+export function BilingualInput({ id, field, fieldKey, label, value, onChange, rows = 3, maxLength = field?.validation.max_length ?? 12000, titledCard = false, disabled = false, canEdit = true }: {
+  id: string; field?: ContentField; fieldKey?: string; label?: string; value: Locales; onChange: (value: Locales) => void;
+  rows?: number; maxLength?: number; titledCard?: boolean; disabled?: boolean; canEdit?: boolean;
+}) {
+  const name = label ?? field?.label.th ?? "ข้อมูล";
+  function input(locale: "th" | "en") {
+    const props = {
+      id: `${id}-${locale}`, maxLength, lang: locale, value: value[locale] ?? "",
+      disabled: disabled || !canEdit,
+      onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange({ ...value, [locale]: event.target.value }),
+    };
+    return rows === 1 ? <input type="text" {...props} /> : <textarea rows={rows} {...props} />;
+  }
+  return <div className="content-bilingual">
+    <div className="content-input">
+      {titledCard ? <label htmlFor={`${id}-th`}>เนื้อหาภาษาไทย</label> : <ContentLabel htmlFor={`${id}-th`} field={field}>{name}</ContentLabel>}
+      {input("th")}
+    </div>
+    <div className="content-input">
+      <div className="bilingual-english-header">
+        <label htmlFor={`${id}-en`}>{titledCard ? "เนื้อหาภาษาอังกฤษ (English)" : `${name} (ภาษาอังกฤษ)`}</label>
+        <InlineTranslateButton thaiText={value.th ?? ""} englishText={value.en ?? ""} fieldKey={fieldKey ?? field?.field_key}
+          maxLength={maxLength} disabled={disabled} canEdit={canEdit} singleLine={rows === 1} onTranslated={english => onChange({ ...value, en: english })} />
+      </div>
+      {input("en")}
+    </div>
+  </div>;
 }
 
 export function TranslationReviewPanel({ items, fields, canEdit, onChanged, onEditingChange }: {

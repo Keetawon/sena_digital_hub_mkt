@@ -17,6 +17,7 @@ import { FaqCoverage } from "./faq-coverage";
 import { AssetImage } from "./private-assets";
 import type { Thumbnail } from "./entity-thumbnail";
 import { workspaceText, workspaceHref, workspaceQuestionLabel, type WorkspaceTarget } from "@/lib/unified-workspace";
+import { ProjectTitle } from "./project-title";
 import { request } from "./hub-request";
 import "./workspace-home.css";
 
@@ -508,11 +509,10 @@ function HomeContent({ hosted }: { hosted: boolean }) {
                         {project.bud && (
                           <span className="workspace-chip">{[project.bud.code, project.bud.name].filter(Boolean).join(" · ") || project.bud.id}</span>
                         )}
-                        {project.rem_project_id && <span className="workspace-code-chip">{project.rem_project_id}</span>}
                       </div>
                       <h3>
                         <Link prefetch={false} href={project.href}>
-                          {workspaceLabel(project.name)}
+                          <ProjectTitle code={project.rem_project_id} name={workspaceLabel(project.name)} />
                         </Link>
                       </h3>
                       {(project.unit_type_count != null || project.faq_count != null || project.promotion_count != null) && (

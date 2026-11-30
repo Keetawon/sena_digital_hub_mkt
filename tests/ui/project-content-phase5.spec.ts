@@ -42,9 +42,10 @@ for (const width of [1280, 390]) {
     await wizard.locator('#unit-description-th').fill('บ้านสำหรับครอบครัว');
     await wizard.locator('#unit-description-en').fill('A family home');
     await wizard.getByRole('button', { name: 'บันทึกร่างแบบขาย', exact: true }).click();
-    await expect(wizard.getByText('บันทึกร่างแล้ว ตรวจภาษาอังกฤษก่อนส่งตรวจ', { exact: true })).toBeVisible();
+    await expect(wizard.getByText('บันทึกร่างแบบขายแล้ว', { exact: true })).toBeVisible();
     let data = await read(page, `${base}/unit-types`), item = data.types.find((t: { public_name: { th: string } }) => t.public_name.th === name);
     expect(item.bedrooms).toBeNull(); expect(item.bathrooms).toBeNull();
+    await wizard.getByText('ยืนยันคำแปลก่อนเผยแพร่', { exact: true }).click();
     const firstEnglish = wizard.locator('.content-card').filter({ hasText: 'รอคำแปลและการตรวจ' }).first();
     await firstEnglish.getByRole('button', { name: 'ตรวจคำแปล', exact: true }).click();
     await firstEnglish.getByRole('button', { name: 'ยืนยันตรวจภาษาอังกฤษ', exact: true }).click();
@@ -57,7 +58,7 @@ for (const width of [1280, 390]) {
     if (await wizard.locator('.unit-source input').count()) {
       await wizard.locator('.unit-source input').first().check();
       await wizard.getByRole('button', { name: 'บันทึกร่างแบบขาย', exact: true }).click();
-      await expect(wizard.getByText('บันทึกร่างแล้ว ตรวจภาษาอังกฤษก่อนส่งตรวจ', { exact: true })).toBeVisible();
+      await expect(wizard.getByText('บันทึกร่างแบบขายแล้ว', { exact: true })).toBeVisible();
     }
     await fits(page); await wizard.screenshot({ path: `artifacts/project-content-phase5/rem-${width}.png` });
     const filename = `phase5-plan-${width}-${randomUUID()}.svg`;

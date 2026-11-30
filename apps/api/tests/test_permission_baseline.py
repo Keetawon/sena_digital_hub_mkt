@@ -129,7 +129,7 @@ def test_every_concrete_route_has_a_reviewed_permission_mapping(baseline_client)
     assert len(SCOPES['routes']) == 6
     assert len(WRITING['routes']) == 2
     assert len(EVENTS['routes']) == 11
-    assert len(PROJECT_CONTENT['routes']) == 35
+    assert len(PROJECT_CONTENT['routes']) == 36
     assert len(MEDIA['routes']) == 18  # H5e adds the projects/view AI-state read.
     assert len(COMMERCIAL['routes']) == 6
     assert len(CONTEXTUAL_PROMOTIONS['routes']) == 3

@@ -1,5 +1,5 @@
 "use client";
-import { ContentLabel, TranslationReviewPanel, useFieldCatalog, type Translation } from "./content-common";
+import { ContentLabel, InlineTranslateButton, TranslationReviewPanel, useFieldCatalog, type Translation } from "./content-common";
 import { ContentContacts, type Contact } from "./content-contacts";
 import { ContentNarrative, type NarrativeSection } from "./content-narrative";
 import { useSearchParams } from "next/navigation";
@@ -23,6 +23,7 @@ import { DemoFields } from "./demo-fields";
 import { BrandDashboard, type BrandCatalogActions } from "./brand-dashboard";
 import { brandHasChanges, useBrandReviews, type BrandSnapshot, type BrandVersion } from "./brand-review";
 import { PublicationComparison } from "./publication-comparison";
+import { ProjectTitle } from "./project-title";
 import "./brand-admin.css";
 
 type Localized = { th?: string; [locale: string]: string | undefined };
@@ -289,7 +290,11 @@ export function BrandDetail({ brandId, role, onDirtyChange, embedded, history, o
         {Boolean(brand.unconfirmed_source_names?.length) && <div className="notice" role="note"><strong>ค่าจากต้นทาง ยังไม่ยืนยัน</strong><p>ชื่อ {brand.unconfirmed_source_names?.join(" / ")} เติมจาก REM และแก้ไขได้ ทีมงานตรวจชื่อก่อนใช้สื่อสาร</p>{canEdit && <button type="button" className="button secondary" disabled={dirty || saving || workflowBusy || mediaEditing} onClick={async () => { setSaving(true); setError(""); try { update(await request<Brand>(`${base}/confirm-source-names`, "POST", { updated_at: brand.updated_at })); setNotice("ยืนยันชื่อแบรนด์จากต้นทางแล้ว"); } catch (error) { setError(message(error)); } finally { setSaving(false); } }}>ยืนยันชื่อจากต้นทางที่ตรวจแล้ว</button>}</div>}
         {!canEdit ? <><p className="read-only-note">ข้อมูลร่างสำหรับตรวจสอบ · ผู้แก้ไขข้อมูลหรือผู้ดูแลระบบเป็นผู้แก้ไข</p><dl className="brand-review-fields"><div><dt>ชื่อแบรนด์ที่ใช้เผยแพร่</dt><dd>{draft.name || "ยังไม่ได้ระบุ"}</dd></div><div><dt>ชื่ออ้างอิงแบรนด์</dt><dd>{draft.slug || "ยังไม่ได้ระบุ"}</dd></div><div><dt>ชื่อแบรนด์ภาษาอังกฤษ</dt><dd lang="en">{draft.nameEn || "ยังไม่ได้ระบุ"}</dd></div><div><dt>สถานะแบรนด์ในข้อมูลร่าง</dt><dd>{draft.status === "active" ? "เปิดใช้งาน" : "ปิดใช้งาน"}</dd></div></dl></> : <>
         <div className="form-field"><ContentLabel htmlFor="brand-name" field={contentCatalog?.items.find(field => field.field_key === "brand.public_name")}>ชื่อแบรนด์ที่ใช้เผยแพร่</ContentLabel><textarea id="brand-name" rows={1} data-workspace-field="brand.public_name" maxLength={250} disabled={!canEdit || saving || workflowBusy || mediaEditing} value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value.replace(/[\r\n]+/g, " ") })} /></div>
-        <div className="form-field"><label htmlFor="brand-name-en">ชื่อแบรนด์ภาษาอังกฤษ</label><textarea id="brand-name-en" rows={1} data-workspace-field="brand.public_name_en" maxLength={250} disabled={!canEdit || saving || workflowBusy || mediaEditing} value={draft.nameEn} onChange={event => setDraft({ ...draft, nameEn: event.target.value.replace(/[\r\n]+/g, " ") })} /></div>
+        <div className="form-field"><label htmlFor="brand-name-en">ชื่อแบรนด์ภาษาอังกฤษ</label>
+          <InlineTranslateButton thaiText={draft.name} englishText={draft.nameEn} fieldKey="brand.public_name" maxLength={250} singleLine
+            canEdit={canEdit} disabled={saving || workflowBusy || mediaEditing}
+            onTranslated={value => setDraft(previous => previous && { ...previous, nameEn: value })} />
+          <textarea id="brand-name-en" rows={1} data-workspace-field="brand.public_name_en" maxLength={250} disabled={!canEdit || saving || workflowBusy || mediaEditing} value={draft.nameEn} onChange={event => setDraft({ ...draft, nameEn: event.target.value.replace(/[\r\n]+/g, " ") })} /></div>
         <div className="form-field"><label htmlFor="brand-slug">ชื่ออ้างอิงแบรนด์</label><input id="brand-slug" data-workspace-field="brand.slug" maxLength={160} disabled={!canEdit || saving || workflowBusy || mediaEditing} value={draft.slug} onChange={event => setDraft({ ...draft, slug: event.target.value })} /><p className="field-help">ตัวอักษรอังกฤษตัวเล็ก ตัวเลข และขีดกลาง เช่น sena-example</p></div>
         <div className="form-field"><label htmlFor="brand-status">สถานะแบรนด์ในข้อมูลร่าง</label><select id="brand-status" data-workspace-field="brand.status" disabled={!canEdit || saving || workflowBusy || mediaEditing} value={draft.status} onChange={event => setDraft({ ...draft, status: event.target.value as BrandDraft["status"] })}><option value="active">เปิดใช้งาน</option><option value="inactive">ปิดใช้งาน</option></select><p className="field-help">การแก้ไขสถานะร่างยังไม่เปลี่ยนเวอร์ชันที่เผยแพร่ ใช้ถอนการเผยแพร่เมื่อต้องการหยุดส่งข้อมูลผ่าน API</p></div>
       </>}</div></section>{canEdit && !dirty && <div className="save-bar"><span>ข้อมูลร่างแบรนด์เป็นปัจจุบัน</span><button className="button primary" disabled>บันทึกข้อมูลแบรนด์</button></div>}</form>}
@@ -297,7 +302,11 @@ export function BrandDetail({ brandId, role, onDirtyChange, embedded, history, o
       {embedded !== "media" && <section className="panel" data-brand-section="narrative"><div className="panel-heading"><h2>ข้อมูลการตลาดของแบรนด์</h2></div><div className="panel-body">
         {canEdit ? <>
         <div className="form-field"><label htmlFor="brand-description">คำอธิบายแบรนด์ (ภาษาไทย)</label><textarea id="brand-description" data-workspace-field="brand.description" rows={4} maxLength={20000} disabled={!canEdit || saving || workflowBusy || mediaEditing} value={draft.description} onChange={event => setDraft({ ...draft, description: event.target.value })} /></div>
-        <div className="form-field"><ContentLabel htmlFor="brand-description-en" field={contentCatalog?.items.find(field => field.field_key === "brand.description")}>คำอธิบายแบรนด์ (ภาษาอังกฤษ)</ContentLabel><textarea id="brand-description-en" data-workspace-field="brand.description_en" rows={4} maxLength={20000} disabled={!canEdit || saving || workflowBusy || mediaEditing} value={draft.descriptionEn} onChange={event => setDraft({ ...draft, descriptionEn: event.target.value })} /></div>
+        <div className="form-field"><ContentLabel htmlFor="brand-description-en" field={contentCatalog?.items.find(field => field.field_key === "brand.description")}>คำอธิบายแบรนด์ (ภาษาอังกฤษ)</ContentLabel>
+          <InlineTranslateButton thaiText={draft.description} englishText={draft.descriptionEn} fieldKey="brand.description" maxLength={20000}
+            canEdit={canEdit} disabled={saving || workflowBusy || mediaEditing}
+            onTranslated={value => setDraft(previous => previous && { ...previous, descriptionEn: value })} />
+          <textarea id="brand-description-en" data-workspace-field="brand.description_en" rows={4} maxLength={20000} disabled={!canEdit || saving || workflowBusy || mediaEditing} value={draft.descriptionEn} onChange={event => setDraft({ ...draft, descriptionEn: event.target.value })} /></div>
         </> : <dl className="brand-description-preview"><div><dt>คำอธิบายแบรนด์ (ภาษาไทย)</dt><dd>{draft.description || "ยังไม่ได้ระบุ"}</dd></div><div><dt>คำอธิบายแบรนด์ (ภาษาอังกฤษ)</dt><dd lang="en">{draft.descriptionEn || "ยังไม่ได้ระบุ"}</dd></div></dl>}
       <WritingFields field={contentCatalog?.items.find(field => field.field_key === "brand.description")} fields={contentCatalog?.items ?? []}
         translations={inData ? content?.translations ?? [] : writing.items} ownerType="brand" ownerKey={brand.id} value={{ th: draft.description, en: draft.descriptionEn }} savedValue={brand.description}
@@ -321,7 +330,7 @@ export function BrandDetail({ brandId, role, onDirtyChange, embedded, history, o
             <ContentContacts heading="ช่องทางติดต่อแบรนด์" items={content.contacts ?? []} catalog={contentCatalog} apiBase={`${base}/contacts`} canEdit={canEdit} onChanged={refreshContent} onEditingChange={setContactsEditing} />
           </div>
           <details className="panel brand-translation-review" data-brand-section="english" inert={dirty || saving || mediaEditing || nativeWorkflowBusy || writingBusy || narrativeEditing || contactsEditing}>
-            <summary>ตรวจภาษาอังกฤษของแบรนด์</summary>
+            <summary>ตรวจยืนยันคำแปลแบรนด์ที่บันทึกแล้ว</summary>
             <TranslationReviewPanel items={content.translations ?? []} fields={contentCatalog.items} canEdit={canEdit} onChanged={refreshContent} onEditingChange={setEnglishEditing} />
           </details>
         </>}
@@ -331,8 +340,8 @@ export function BrandDetail({ brandId, role, onDirtyChange, embedded, history, o
         <div className="panel-body">{remProjects.length ? <>
           <ul className="brand-project-list">{(showAllProjects ? remProjects : remProjects.slice(0, 8)).map(project =>
             <li key={project.rem_project_id}>
-              {project.public_project_id ? <a href={workspaceHref({ level: "project", id: project.public_project_id, tab: "data" })}>{project.name}</a> : <strong>{project.name}</strong>}
-              <span className="small-text muted">REM {project.rem_project_id}{!project.public_project_id && " · ยังไม่มีข้อมูลโครงการใน Hub"}</span>
+              {project.public_project_id ? <a href={workspaceHref({ level: "project", id: project.public_project_id, tab: "data" })}><ProjectTitle code={project.rem_project_id} name={project.name} /></a> : <strong><ProjectTitle code={project.rem_project_id} name={project.name} /></strong>}
+              {!project.public_project_id && <span className="small-text muted">ยังไม่มีข้อมูลโครงการใน Hub</span>}
             </li>)}</ul>
           {remProjects.length > 8 && <button type="button" className="button secondary" aria-expanded={showAllProjects} onClick={() => setShowAllProjects(prev => !prev)}>{showAllProjects ? "แสดงน้อยลง" : `ดูทั้งหมด (${remProjects.length} โครงการ)`}</button>}
         </> : <p className="muted">ยังไม่มีโครงการจาก REM ที่อ้างอิงรหัสแบรนด์นี้</p>}</div>

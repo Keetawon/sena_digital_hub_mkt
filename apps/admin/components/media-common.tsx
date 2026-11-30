@@ -39,7 +39,7 @@ export function Select({ label, value, options, onChange, empty, fieldKey }: { l
 }
 export function MetaText({ id, label, value, onChange, maxLength = 1000, fieldKey }: { id: string; label: string; value: Locales; onChange: (value: Locales) => void; maxLength?: number; fieldKey?: string }) {
   const field = useMediaField(fieldKey);
-  return <BilingualInput id={id} label={field?.label.th ?? label} field={field} value={value} onChange={onChange} maxLength={maxLength} rows={2} translationHint={false} />;
+  return <BilingualInput id={id} label={field?.label.th ?? label} field={field} value={value} onChange={onChange} maxLength={maxLength} rows={2} />;
 }
 export function MetadataFields({ value, onChange, tags, id }: { value: Metadata; onChange: (value: Metadata) => void; tags: MediaTag[]; id: string }) {
   const change = <K extends keyof Metadata>(key: K, data: Metadata[K]) => onChange({ ...value, [key]: data });

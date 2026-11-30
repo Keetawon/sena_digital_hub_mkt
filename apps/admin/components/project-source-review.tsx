@@ -11,8 +11,10 @@ export type ProjectGroupInfo = {
   group_evidence_status?: string | null;
   group_provenance?: { manifest_sha256: string; source_snapshot_at: string; first_seen_at: string } | null;
 };
-export function ProjectGroupSummary({ value, details = false }: { value: ProjectGroupInfo; details?: boolean }) {
-  return <div className="small-text">
+// compact: quiet secondary block beneath a project heading. The group strings stay in the
+// DOM exactly as before; only the visual weight drops so the project code/name leads.
+export function ProjectGroupSummary({ value, details = false, compact = false }: { value: ProjectGroupInfo; details?: boolean; compact?: boolean }) {
+  return <div className={compact ? "small-text project-group-summary is-compact" : "small-text"}>
     <p className="source-code">กลุ่มการตลาด: {value.marketing_project_group_id ? `${value.marketing_project_group_id} · ${value.marketing_group_name_th || "ยังไม่มีชื่อกลุ่ม"}` : "ยังไม่ระบุกลุ่ม"}</p>
     <p className="source-code">{review.rem_group} <code>{value.rem_project_group_id ? JSON.stringify(value.rem_project_group_id) : "—"}</code></p>
     {value.group_provenance?.source_snapshot_at ? <p className="field-help">{review.group_snapshot} {value.group_provenance.source_snapshot_at}</p> : details && <p className="field-help">{review.snapshot_missing}</p>}

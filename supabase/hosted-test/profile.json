@@ -508,6 +508,16 @@
       "name": "202611280101_ux_ia_and_faq_speedup.sql",
       "canonical_sha256": "46497ba09a54537b586317be9530e597db73123fb652d970fb142c99f16efcf7",
       "executed_sha256": "46497ba09a54537b586317be9530e597db73123fb652d970fb142c99f16efcf7"
+    },
+    {
+      "name": "202611300102_inline_translation.sql",
+      "canonical_sha256": "3590d817d6f70cb8698802b513bbbbf5f53603698570024c15bcbbe7a4ecc0b9",
+      "executed_sha256": "3590d817d6f70cb8698802b513bbbbf5f53603698570024c15bcbbe7a4ecc0b9"
+    },
+    {
+      "name": "202611300103_faq_scope_hierarchy.sql",
+      "canonical_sha256": "b73585245161745916dcef63dba3c81abda81c9fb35e9a12e3cd316197e8c577",
+      "executed_sha256": "b73585245161745916dcef63dba3c81abda81c9fb35e9a12e3cd316197e8c577"
     }
   ]
 }

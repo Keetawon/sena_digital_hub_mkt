@@ -14,7 +14,7 @@ import { WritingAidError, type WritingAcceptance } from "@/lib/writing-aid";
 import { useHostedSession } from "./hosted-session";
 import { HubShell } from "./hub-shell";
 import { ProjectSourceReview, ProjectGroupSummary, SourceStatusFilter, type SourceReview, type ProjectGroupInfo } from "./project-source-review";
-import { ContentLabel, useFieldCatalog } from "./content-common";
+import { ContentLabel, InlineTranslateButton, useFieldCatalog } from "./content-common";
 import { ProjectDashboard } from "./project-dashboard";
 import { useListQuery, WorkspaceBack, projectHref } from "./workspace-navigation";
 import { ProjectComparison, projectChanges } from "./project-review";
@@ -61,10 +61,10 @@ export type Project = {
   models?: Model[]; assets?: AssetBinding[]; facilities?: Facilities; commercial_types?: CommercialType[];
 };
 type Version = { version_id: string; version_no: number; published_at: string; publisher: string; change_reason: string; payload: Project };
-type Draft = { public_name: string; public_name_en: string; slug: string; address: string; address_en: string; latitude: string; longitude: string; ad_disclaimer: string; ad_disclaimer_en: string; meta_title: string; meta_title_en: string; meta_description: string; meta_description_en: string; website_content: string };
+type Draft = { public_name: string; public_name_en: string; slug: string; address: string; address_en: string; latitude: string; longitude: string; ad_disclaimer: string; ad_disclaimer_en: string; meta_title: string; meta_title_en: string; meta_description: string; meta_description_en: string; website_content: string; website_content_en: string };
 export type ProjectTab = "content" | "media" | "models" | "extra" | "versions";
 const matchLabels = { SUGGESTED: "รอตรวจสอบ", CONFIRMED: "ยืนยันแล้ว", REJECTED: "ปฏิเสธการจับคู่" };
-const labels: Record<string, string> = { public_name: "ชื่อคอมเมอเชียลที่ใช้สื่อสาร (ไทย)", public_name_en: "ชื่อคอมเมอเชียลที่ใช้สื่อสาร (English)", slug: "รหัส URL (slug)", address: "ที่อยู่โครงการ (ไทย)", address_en: "Project address (English)", latitude: "ละติจูด", longitude: "ลองจิจูด", ad_disclaimer: "ข้อความกำกับโฆษณา", ad_disclaimer_en: "ข้อความกำกับโฆษณา (ภาษาอังกฤษ)", meta_title: "ชื่อเรื่องสำหรับผู้ใช้งานข้อมูล", meta_title_en: "ชื่อเรื่องสำหรับผู้ใช้งานข้อมูล (ภาษาอังกฤษ)", meta_description: "คำอธิบายย่อ", meta_description_en: "คำอธิบายย่อ (ภาษาอังกฤษ)", website_content: "เนื้อหาจากเว็บไซต์ (อ้างอิงภายใน)" };
+const labels: Record<string, string> = { public_name: "ชื่อคอมเมอเชียลที่ใช้สื่อสาร (ไทย)", public_name_en: "ชื่อคอมเมอเชียลที่ใช้สื่อสาร (English)", slug: "รหัส URL (slug)", address: "ที่อยู่โครงการ (ไทย)", address_en: "Project address (English)", latitude: "ละติจูด", longitude: "ลองจิจูด", ad_disclaimer: "ข้อความกำกับโฆษณา", ad_disclaimer_en: "ข้อความกำกับโฆษณา (ภาษาอังกฤษ)", meta_title: "ชื่อเรื่องสำหรับผู้ใช้งานข้อมูล", meta_title_en: "ชื่อเรื่องสำหรับผู้ใช้งานข้อมูล (ภาษาอังกฤษ)", meta_description: "คำอธิบายย่อ", meta_description_en: "คำอธิบายย่อ (ภาษาอังกฤษ)", website_content: "เนื้อหาจากเว็บไซต์ (อ้างอิงภายใน)", website_content_en: "เนื้อหาจากเว็บไซต์ (ภาษาอังกฤษ)" };
 
 function Icon({ name, size = 20 }: { name: "grid" | "arrow" | "check" | "clock" | "document" | "image" | "shield" | "chevron" | "alert" | "building" | "save"; size?: number }) {
   const paths = {
@@ -104,7 +104,7 @@ function RawModelEvidence({ source }: { source: SourceEvidence }) {
 }
 
 function draftFrom(project: Project): Draft {
-  return { public_name: project.public_name?.th ?? "", public_name_en: project.public_name?.en ?? "", slug: project.slug ?? "", address: project.address?.th ?? "", address_en: project.address?.en ?? "", latitude: project.latitude?.toString() ?? "", longitude: project.longitude?.toString() ?? "", ad_disclaimer: project.ad_disclaimer?.th ?? "", ad_disclaimer_en: project.ad_disclaimer?.en ?? "", meta_title_en: project.meta_title?.en ?? "", meta_description_en: project.meta_description?.en ?? "", meta_title: project.meta_title?.th ?? "", meta_description: project.meta_description?.th ?? "", website_content: project.website_content?.th ?? "" };
+  return { public_name: project.public_name?.th ?? "", public_name_en: project.public_name?.en ?? "", slug: project.slug ?? "", address: project.address?.th ?? "", address_en: project.address?.en ?? "", latitude: project.latitude?.toString() ?? "", longitude: project.longitude?.toString() ?? "", ad_disclaimer: project.ad_disclaimer?.th ?? "", ad_disclaimer_en: project.ad_disclaimer?.en ?? "", meta_title_en: project.meta_title?.en ?? "", meta_description_en: project.meta_description?.en ?? "", meta_title: project.meta_title?.th ?? "", meta_description: project.meta_description?.th ?? "", website_content: project.website_content?.th ?? "", website_content_en: project.website_content?.en ?? "" };
 }
 
 function coordinateError(name: "latitude" | "longitude", value: string) {
@@ -290,7 +290,9 @@ export function ProjectDetail({ projectId, role, onDirtyChange, embeddedTab, onR
 
   function projectChangesForSave() {
     if (!project || !draft) return null;
-    return { public_name: { ...project.public_name, th: draft.public_name, en: draft.public_name_en }, slug: draft.slug, address: { ...project.address, th: draft.address, en: draft.address_en }, latitude: draft.latitude.trim() === "" ? null : Number(draft.latitude), longitude: draft.longitude.trim() === "" ? null : Number(draft.longitude), ad_disclaimer: { ...project.ad_disclaimer, th: draft.ad_disclaimer, en: draft.ad_disclaimer_en }, meta_title: { ...project.meta_title, th: draft.meta_title, en: draft.meta_title_en }, meta_description: { ...project.meta_description, th: draft.meta_description, en: draft.meta_description_en }, website_content: { ...project.website_content, th: draft.website_content } };
+    const websiteContent: Localized = { ...project.website_content, th: draft.website_content };
+    if (draft.website_content_en !== (project.website_content?.en ?? "")) websiteContent.en = draft.website_content_en;
+    return { public_name: { ...project.public_name, th: draft.public_name, en: draft.public_name_en }, slug: draft.slug, address: { ...project.address, th: draft.address, en: draft.address_en }, latitude: draft.latitude.trim() === "" ? null : Number(draft.latitude), longitude: draft.longitude.trim() === "" ? null : Number(draft.longitude), ad_disclaimer: { ...project.ad_disclaimer, th: draft.ad_disclaimer, en: draft.ad_disclaimer_en }, meta_title: { ...project.meta_title, th: draft.meta_title, en: draft.meta_title_en }, meta_description: { ...project.meta_description, th: draft.meta_description, en: draft.meta_description_en }, website_content: websiteContent };
   }
   async function acceptWriting(key: "meta_title" | "meta_description", acceptance: WritingAcceptance) {
     if (!project || !draft || !canEdit || dirty || acceptance.expectedDraft.updated_at !== draftUpdatedAt) throw new WritingAidError("stale");
@@ -375,7 +377,15 @@ export function ProjectDetail({ projectId, role, onDirtyChange, embeddedTab, onR
   function field(name: keyof Draft, multiline = false, help?: string) {
     const coordinate = name === "latitude" || name === "longitude";
     const singleLineExpand = name === "public_name" || name === "public_name_en" || name === "meta_title" || name === "meta_title_en";
-    const common = { id: name, name, "data-workspace-field": `project.${name}`, form: "project-details-form", value: draft![name], disabled: !canEdit || saving || relatedDirty || Boolean(workflowActive) || mediaEditing, onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => { const next = singleLineExpand ? event.target.value.replace(/[\r\n]+/g, " ") : event.target.value; setDraft(previous => previous ? { ...previous, [name]: next } : previous); setFieldErrors(previous => ({ ...previous, [name]: undefined })); setNotice(""); },
+    const sourceKey = name.replace(/_en$/, "") as keyof Draft;
+    const fieldKey = `project.${sourceKey}`;
+    const maxLength = sourceKey === "website_content" ? 200000 : name.startsWith("meta_description") ? 1000 : name.startsWith("public_name") ? 250 : multiline ? 5000 : 300;
+    function change(value: string) {
+      setDraft(previous => previous ? { ...previous, [name]: value } : previous);
+      setFieldErrors(previous => ({ ...previous, [name]: undefined }));
+      setNotice("");
+    }
+    const common = { id: name, name, "data-workspace-field": `project.${name}`, form: "project-details-form", value: draft![name], maxLength, disabled: !canEdit || saving || relatedDirty || Boolean(workflowActive) || mediaEditing, onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => change(singleLineExpand ? event.target.value.replace(/[\r\n]+/g, " ") : event.target.value),
       onBlur: () => { if (coordinate) setFieldErrors(previous => ({ ...previous, [name]: coordinateError(name, draft![name]) })); },
       onPaste: (event: React.ClipboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
         if (!coordinate) return;
@@ -387,7 +397,15 @@ export function ProjectDetail({ projectId, role, onDirtyChange, embeddedTab, onR
         setNotice("");
       },
       "aria-invalid": Boolean(fieldErrors[name]), "aria-describedby": [help ? `${name}-help` : "", fieldErrors[name] ? `${name}-error` : ""].filter(Boolean).join(" ") || undefined };
-    return <div className="form-field"><ContentLabel htmlFor={name} field={contentCatalog?.items.find(field => field.field_key === `project.${name.replace(/_en$/, "")}`)}>{labels[name]}</ContentLabel>{multiline || singleLineExpand ? <textarea {...common} rows={singleLineExpand ? 1 : name === "website_content" ? 16 : name === "ad_disclaimer" ? 4 : 3} maxLength={singleLineExpand ? (name.startsWith("public_name") ? 250 : 300) : name === "website_content" ? 200000 : name.startsWith("meta_description") ? 1000 : 5000} /> : <input {...common} type="text" inputMode={name === "latitude" || name === "longitude" ? "decimal" : undefined} maxLength={name.startsWith("public_name") ? 250 : 300} />}{help && <p className="field-help" id={`${name}-help`}>{help}</p>}{fieldErrors[name] && <p className="field-error" id={`${name}-error`}>{fieldErrors[name]}</p>}</div>;
+    return <div className="form-field">
+      <ContentLabel htmlFor={name} field={contentCatalog?.items.find(field => field.field_key === fieldKey)}>{labels[name]}</ContentLabel>
+      {sourceKey !== name && <InlineTranslateButton thaiText={draft![sourceKey]} englishText={draft![name]} fieldKey={fieldKey}
+        maxLength={maxLength} singleLine={singleLineExpand} disabled={common.disabled} canEdit={canEdit} onTranslated={change} />}
+      {multiline || singleLineExpand ? <textarea {...common} rows={singleLineExpand ? 1 : sourceKey === "website_content" ? 16 : sourceKey === "ad_disclaimer" ? 4 : 3} />
+        : <input {...common} type="text" inputMode={coordinate ? "decimal" : undefined} />}
+      {help && <p className="field-help" id={`${name}-help`}>{help}</p>}
+      {fieldErrors[name] && <p className="field-error" id={`${name}-error`}>{fieldErrors[name]}</p>}
+    </div>;
   }
 
   function sourceField(name: string, label: string) {
@@ -499,7 +517,7 @@ export function ProjectDetail({ projectId, role, onDirtyChange, embeddedTab, onR
       <div id="extra-panel" role={embeddedTab ? "region" : "tabpanel"} tabIndex={-1} aria-label={embeddedTab ? "SEO และหลักฐานเว็บเดิม" : undefined} aria-labelledby={embeddedTab ? undefined : "extra-tab"} hidden={tab !== "extra"}>
         <p className="read-only-note">ข้อมูลเสริมเป็นทางเลือก ไม่กีดกันการเผยแพร่</p>
         <ProjectFacilities project={project} role={role} disabled={dirty || commercialDirty || saving || mediaEditing || Boolean(workflowActive)} onDirtyChange={setFacilitiesDirty} onProjectChanged={data => { setProject(data); setDraft(draftFrom(data)); setDraftUpdatedAt(data.updated_at); onWorkflowChanged?.(); }} />
-        <section className="panel" inert={Boolean(workflowActive) || mediaEditing}><div className="panel-body">{field("meta_title")}{field("meta_title_en")}{field("meta_description", true)}{field("meta_description_en", true)}<PublicWebsiteSource sources={project.website_sources} />{field("website_content", true, "ข้อความอ้างอิงภายใน Hub สำหรับตรวจและเรียบเรียง ไม่ส่งออกเว็บไซต์หรือ AI")}</div></section>
+        <section className="panel" inert={Boolean(workflowActive) || mediaEditing}><div className="panel-body">{field("meta_title")}{field("meta_title_en")}{field("meta_description", true)}{field("meta_description_en", true)}<PublicWebsiteSource sources={project.website_sources} />{field("website_content", true, "ข้อความอ้างอิงสำหรับทีมงาน ใช้ตรวจและเรียบเรียงภายใน Hub")}{field("website_content_en", true)}</div></section>
         {(["meta_title", "meta_description"] as const).map(key => <WritingFields key={key} field={contentCatalog?.items.find(field => field.field_key === `project.${key}`)} fields={contentCatalog?.items ?? []}
           translations={writing.items} ownerType="project" ownerKey={project.id} value={{ th: draft[key], en: draft[`${key}_en`] }} savedValue={project[key] ?? {}}
           stamp={{ updated_at: draftUpdatedAt }} dirty={dirty} canEdit={canEdit} maxLength={key === "meta_title" ? 300 : 1000}

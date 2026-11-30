@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActorName, useHubPermissions } from "./accounts";
 import { capabilityKey } from "@/lib/hub-permissions";
 import { businessWorkspaceText } from "@/lib/business-workspace-text";
-import { workspaceApi, workspaceHref, workspaceName, workspaceQuestionLabel, workspaceText, type WorkspaceLevel, type WorkspaceTarget } from "@/lib/unified-workspace";
+import { faqScopeOwnership, workspaceApi, workspaceHref, workspaceName, workspaceQuestionLabel, workspaceText, type WorkspaceLevel, type WorkspaceTarget } from "@/lib/unified-workspace";
 import { ContentWorkflow } from "./content-workflow";
 import { ExposureChip } from "./content-exposure";
 import { request } from "./hub-request";
@@ -25,7 +25,7 @@ type Faq = { id: string; question_key: string | null; scope_type: string; scope_
 type Draft = { question_key: string; scope_type: string; scope_id: string; question: Locales; alt_questions: Locales; short_answer: Locales; detail: Locales; answer_kind: string; fact_keys: string[]; applies_to_project_ids: string[]; applicability_rule: FaqRule; review_due: string; effective_to: string; ai_exposure: Exposure; source_ref: string; source_url: string };
 const emptyDraft: Draft = { question_key: "", scope_type: "corporate", scope_id: "sena", question: {}, alt_questions: {}, short_answer: {}, detail: {}, answer_kind: "text", fact_keys: [], applies_to_project_ids: [], applicability_rule: {}, review_due: "", effective_to: "", ai_exposure: "open", source_ref: "", source_url: "" };
 const tabs = { coverage: "ความครบ", drafts: "คำตอบ FAQ", intake: "คัดจากของเดิม", bank: "คำถามมาตรฐาน", glossary: "คำแปลมาตรฐาน", contacts: "ติดต่อองค์กร", publication: "เผยแพร่เว็บไซต์" };
-const editTabs = { answer: "คำตอบและขอบเขต", english: "ภาษาอังกฤษ", sources: "แหล่งข้อมูล", preview: "ตัวอย่างบนเว็บไซต์", history: "ประวัติ" };
+const editTabs = { answer: "คำตอบและขอบเขต", sources: "แหล่งข้อมูล", preview: "ตัวอย่างบนเว็บไซต์", history: "ประวัติ" };
 function locales(value: Locales | unknown): Locales {
   if (Array.isArray(value)) return { th: value.map(item => typeof item === "string" ? item : item.th ?? "").join("\n") };
   return value && typeof value === "object" ? value as Locales : {};
@@ -53,6 +53,7 @@ export function FaqWorkspace({ embedded = false, scope, entity, initialSection, 
   useEffect(() => { onEditingChange?.(editing || dirty || pending || workflowBusy); return () => onEditingChange?.(false); }, [editing, dirty, pending, workflowBusy, onEditingChange]);
   const queryTab = location.params.get(tabKeyQuery) as keyof typeof tabs, tab = initialSection ?? (clusterId ? "intake" : queryTab in tabs ? queryTab : "drafts");
   const selected = location.params.get("faq");
+  const reviewRequested = location.params.get("translation_review") === "1";
   const needReferences = !embedded || tab === "intake" || Boolean(selected);
   const needContacts = tab === "contacts";
   const draftBank = selected === "new" ? bank : null;
@@ -75,11 +76,11 @@ export function FaqWorkspace({ embedded = false, scope, entity, initialSection, 
   }, [selected, changed]);
   useEffect(() => { let active = true; reload().catch(error => { if (active) setError(errorMessage(error)); }).finally(() => { if (active) setLoading(false); }); return () => { active = false; }; }, [reload]);
   useEffect(() => {
-    let active = true; setCurrent(null); setDraft(null); setDirty(false); setEditTab("answer"); setError("");
+    let active = true; setCurrent(null); setDraft(null); setDirty(false); setEditTab(reviewRequested && selected !== "new" ? "history" : "answer"); setError("");
     if (selected === "new" && canEdit && draftBank) { const question = draftBank.items.find(item => item.question_key === questionKey && item.status === "approved"); setDraft({ ...emptyDraft, ...(scope ? { scope_type: scope.type, scope_id: scope.id, applies_to_project_ids: scope.type === "project" ? [scope.id] : [] } : {}), ...(question ? { question_key: question.question_key, question: { ...question.question_template }, alt_questions: { ...question.alt_questions }, answer_kind: question.answer_kind, fact_keys: question.fact_keys } : {}) }); setDirty(true); }
     else if (selected && selected !== "new") request<Faq>(`v1/admin/faq/${selected}`).then(value => { if (active) { if (scope && (value.scope_type !== scope.type || value.scope_id !== scope.id)) window.location.replace("/website?legacy_faq=" + encodeURIComponent(value.id)); else setCurrent(value); } }).catch(error => { if (active) setError(errorMessage(error)); });
     return () => { active = false; };
-  }, [selected, canEdit, scope?.type, scope?.id, questionKey, draftBank]);
+  }, [selected, canEdit, scope?.type, scope?.id, questionKey, draftBank, reviewRequested]);
   function edit() {
     if (!current || !canEdit || frozen || pending || workflowBusy || editing) return;
     setDraftRevision(current.revision);
@@ -127,13 +128,13 @@ export function FaqWorkspace({ embedded = false, scope, entity, initialSection, 
       {tab === "drafts" && <section className="content-section"><div className="content-toolbar"><h2>{selected ? "รายละเอียดคำตอบ" : "คำตอบ FAQ"}</h2>{!selected && canEdit && <button className="button primary" onClick={() => location.navigate({ faq: "new" })}>เพิ่มคำตอบ FAQ</button>}{selected && <button className="button secondary" disabled={pending || workflowBusy || editing} onClick={() => location.navigate({ faq: null })}>กลับรายการคำตอบ</button>}</div>
         {!selected ? embedded && scope && entity ? <EntityFaqQuestions scope={scope} entity={entity} bank={bank} questionKey={questionKey} onOpen={id => location.navigate({ faq: id })} onCreate={question => location.navigate({ faq: "new", question })} /> : <><label className="content-input">ค้นหาคำตอบ<input type="search" value={search} onChange={event => setSearch(event.target.value)} /></label><div className="content-card-list">{items.filter(item => `${item.question?.th} ${item.scope_id}`.includes(search)).map(item => <article className="content-card" key={item.id}><h3>{item.question?.th || "คำตอบจากข้อมูลเดิม"}</h3><p className="content-state">{stateLabel(item.state)} · {scopeLabels[item.scope_type]} {scopeOptions(item.scope_type).find(ref => ref.id === item.scope_id)?.name ?? item.scope_id}</p><p>{item.short_answer?.th}</p><button className="button secondary" onClick={() => location.navigate({ faq: item.id })}>เปิดคำตอบ {item.question?.th}</button></article>)}</div>{!items.length && <p className="content-empty">ยังไม่มีคำตอบ เริ่มจากอนุมัติคำถามมาตรฐานแล้วสร้างร่างคำตอบ</p>}</> : <>
           {current && <p className="content-state">{stateLabel(current.state)} · ฉบับ {current.version.version_no}</p>}
-          <nav className="content-tabs" aria-label="ส่วนคำตอบ">{Object.entries(editTabs).map(([key, label]) => <button key={key} aria-current={editTab === key ? "page" : undefined} disabled={pending || workflowBusy || editing || dirty && ["english", "history", "sources"].includes(key)} onClick={() => setEditTab(key as keyof typeof editTabs)}>{label}</button>)}</nav>
+          <nav className="content-tabs" aria-label="ส่วนคำตอบ">{Object.entries(editTabs).map(([key, label]) => <button key={key} aria-current={editTab === key ? "page" : undefined} disabled={pending || workflowBusy || editing || dirty && ["history", "sources"].includes(key)} onClick={() => setEditTab(key as keyof typeof editTabs)}>{label}</button>)}</nav>
           {editTab === "answer" && (draft ? <form ref={form} inert={workflowBusy} onSubmit={event => { event.preventDefault(); void save(); }}><fieldset disabled={pending || !canEdit || frozen}>
             <label className="content-input">คำถามมาตรฐานที่อนุมัติแล้ว<select required value={draft.question_key} onChange={event => { const question = bank.items.find(item => item.question_key === event.target.value); if (question) setDraft({ ...draft, question_key: question.question_key, question: { ...question.question_template }, alt_questions: { ...question.alt_questions }, answer_kind: question.answer_kind, fact_keys: question.fact_keys }); }}><option value="">เลือกคำถาม</option>{bank.items.filter(item => item.status === "approved").map(item => <option key={item.question_key} value={item.question_key}>{item.question_template.th}</option>)}</select></label>
             {!bank.items.some(item => item.status === "approved") && <p className="inline-warning">ยังไม่มีคำถามที่อนุมัติ ให้ Manager ตรวจคำถามมาตรฐานก่อน</p>}
             {scope ? <p className="content-state">{scopeLabels[scope.type]} · {scope.name ?? scope.id}{scope.type === "project" && scope.name && <> · {scope.id}</>}</p> : <div className="content-two-columns"><label className="content-input">ระดับคำตอบ<select value={draft.scope_type} disabled={Boolean(current)} onChange={event => { const kind = event.target.value; setDraft({ ...draft, scope_type: kind, scope_id: kind === "corporate" ? "sena" : "", applies_to_project_ids: [], applicability_rule: {} }); }}>{Object.entries(scopeLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
               <label className="content-input">ขอบเขตคำตอบ<select required value={draft.scope_id} disabled={Boolean(current)} onChange={event => setDraft({ ...draft, scope_id: event.target.value, applies_to_project_ids: draft.scope_type === "project" ? [event.target.value] : draft.applies_to_project_ids })}><option value="">เลือกขอบเขต</option>{scopeOptions(draft.scope_type).map(item => <option key={item.id} value={item.id}>{item.name} · {item.id}</option>)}</select></label></div>}
-            {([['question', 'คำถาม', 1000], ['alt_questions', 'คำถามอื่น (หนึ่งคำถามต่อบรรทัด)', 4000], ['short_answer', 'คำตอบสั้น', 300], ['detail', 'รายละเอียดคำตอบ', 12000]] as const).map(([key, label, maxLength]) => <BilingualInput key={key} id={`faq-${key}`} label={label} field={catalog.items.find(field => field.field_key === `faq.${key}`)} value={draft[key]} onChange={value => setDraft({ ...draft, [key]: value })} maxLength={maxLength} rows={key === "detail" ? 5 : 3} />)}
+            {([['question', 'คำถาม', 1000], ['alt_questions', 'คำถามอื่น (หนึ่งคำถามต่อบรรทัด)', 4000], ['short_answer', 'คำตอบสั้น', 300], ['detail', 'รายละเอียดคำตอบ', 12000]] as const).map(([key, label, maxLength]) => <BilingualInput key={key} id={`faq-${key}`} label={label} fieldKey={`faq.${key}`} canEdit={canEdit && !frozen} disabled={pending || workflowBusy} field={catalog.items.find(field => field.field_key === `faq.${key}`)} value={draft[key]} onChange={value => setDraft({ ...draft, [key]: value })} maxLength={maxLength} rows={key === "detail" ? 5 : 3} />)}
             <p className="field-help">คำตอบสั้นไม่เกิน 300 ตัวอักษร เริ่มตอบตรงคำถามและระบุชื่อโครงการหรือแบรนด์</p><p>ประเภทคำตอบ: {kindLabels[draft.answer_kind]} (ตามคำถามมาตรฐาน)</p>
             <fieldset className="content-checks"><legend>ช่องข้อเท็จจริงที่ใช้</legend>{catalog.items.filter(field => field.status === "active" && (field.section === "facts" || field.field_key === "price.amount")).map(field => <label key={field.field_key}><input type="checkbox" checked={draft.fact_keys.includes(field.field_key)} onChange={event => setDraft({ ...draft, fact_keys: event.target.checked ? [...draft.fact_keys, field.field_key] : draft.fact_keys.filter(key => key !== field.field_key) })} /><span>{field.label.th} <code>{`{${field.field_key.split('.').at(-1)}}`}</code></span></label>)}</fieldset>
             {(["corporate", "brand", "programme", "project_group"].includes(draft.scope_type) || (draft.scope_type === "business" && draft.scope_id === "residential")) && references && <FaqApplicability rule={draft.applicability_rule} scope={draft.scope_type} reference={draft.scope_id} brands={references.brands} groups={references.groups} disabled={!canEdit || frozen || pending || workflowBusy || !permissions.can("projects", "view")} onChange={applicability_rule => setDraft({ ...draft, applicability_rule, applies_to_project_ids: [] })} onResolve={applies_to_project_ids => setDraft(value => value ? { ...value, applies_to_project_ids } : value)} />}
@@ -151,7 +152,7 @@ export function FaqWorkspace({ embedded = false, scope, entity, initialSection, 
             canEdit={canEdit} disabled={pending || frozen || editing || Array.from(workflowOwners).some(owner => owner !== "writing:" + key)}
             onActivityChange={active => workflowEditing("writing:" + key, active)} onAccept={value => acceptWriting(key, value)} />)}
           {current && editTab === "answer" && <ContentWorkflow target={{ kind: "faq", identity: { id: current.id } }} label={current.version.question.th || current.question_key || current.id} revision={draft ? draftRevision : current.revision} disabled={pending || editing || workflowOwners.size > 0 && !workflowOwners.has("faq:" + current.id)} draft={draft ? { dirty: true, valid: canEdit && Boolean(draft.question_key && draft.question.th?.trim() && draft.short_answer.th?.trim()) && (!scope || draft.scope_type === scope.type && draft.scope_id === scope.id), sourceStamp: { revision: draftRevision }, getChanges: () => form.current?.reportValidity() ? { ...draft, review_due: draft.review_due || null, effective_to: draft.effective_to || null, source_url: draft.source_url || null } : null } : undefined} onEditingChange={value => workflowEditing("faq:" + current.id, value)} onChanged={async () => { await reloadCurrent(); setDraft(null); setDirty(false); }} onReload={async () => { await reloadCurrent(); setDraft(null); setDirty(false); }} />}
-          {editTab === "english" && current && <TranslationReviewPanel items={current.translations} fields={catalog.items} canEdit={canEdit && !frozen && !pending && !workflowBusy} onChanged={reloadCurrent} onEditingChange={setEditing} />}
+          {editTab === "history" && current && <details open={reviewRequested || undefined}><summary>ตรวจและยืนยันคำแปลภาษาอังกฤษ</summary><TranslationReviewPanel items={current.translations} fields={catalog.items} canEdit={canEdit && !frozen && !pending && !workflowBusy} onChanged={reloadCurrent} onEditingChange={setEditing} /></details>}
           {editTab === "sources" && current && <div><h3>แหล่งข้อมูลประกอบคำตอบ</h3>{current.sources.length ? current.sources.map(source => <article className="content-card" key={source.id}><p>{source.source_ref}</p><p>{source.source_url}</p><p>{contentDate(source.decided_at)}</p></article>) : <p>ยังไม่มีแหล่งอ้างอิงแนบกับคำตอบนี้</p>}</div>}
           {editTab === "preview" && preview && <section aria-label="ตัวอย่าง FAQ บนเว็บไซต์"><label className="content-input">ภาษาตัวอย่าง<select value={previewLocale} onChange={event => setPreviewLocale(event.target.value as "th" | "en")}><option value="th">ไทย</option><option value="en">อังกฤษ</option></select></label><p className="field-help">ตัวอย่างข้อความสำหรับตรวจร่าง ช่องข้อเท็จจริงจะแสดงเป็นเครื่องหมายแทนค่าจนกว่าจะเชื่อมการเผยแพร่</p><article className="content-card" lang={previewLocale}><h3>{preview.question[previewLocale] || "ยังไม่มีคำถามในภาษานี้"}</h3><p className="content-preserve">{preview.short_answer[previewLocale] || "ยังไม่มีคำตอบในภาษานี้"}</p><p className="content-preserve">{preview.detail[previewLocale]}</p></article></section>}
           {editTab === "history" && current && <div><h3>ประวัติคำตอบ</h3>{current.history.map(version => <details className="content-card" key={version.version_no}><summary>ฉบับ {version.version_no} · {stateLabel(version.state)} · {contentDate(version.created_at)}</summary><p>{version.editors?.map(id => <span key={id}><ActorName id={id} /> </span>)}{version.approved_by && <> · <ActorName id={version.approved_by} /></>}</p><h3>{version.question.th}</h3><p className="content-preserve">{version.short_answer.th}</p><p className="content-preserve">{version.detail.th}</p><p lang="en">{version.question.en}</p><p lang="en">{version.short_answer.en}</p><p>เฟสที่ใช้: {version.applies_to_project_ids.join(", ") || (current.scope_type === "corporate" ? "ระดับองค์กร" : current.scope_type === "business" && current.scope_id !== "residential" ? "ระดับหน่วยธุรกิจ (ไม่ผูกโครงการบ้าน)" : businessWorkspaceText.noApplicablePhases)}</p></details>)}</div>}
@@ -164,7 +165,7 @@ export function FaqWorkspace({ embedded = false, scope, entity, initialSection, 
 
 type ScopeQuestion = {
   question_key: string; label: Locales; is_core: boolean; answer_kind: string; display_state: string; content_state?: string;
-  own_answer: null | { id: string; revision: number; version_id: string; state: string };
+  own_level?: boolean; own_answer: null | { id: string; revision: number; version_id: string; state: string };
   effective_answer: null | { ai_exposure?: Exposure | null; id: string; revision: number; version_id: string; question: Locales | string; short_answer: Locales | string; detail: Locales | string;
     source: { scope_type: string; scope_id: string; name: Locales; target?: WorkspaceTarget; affected_project_count: number; affected_count_complete: boolean };
     author: { id: string; name: string } | null; approver: { id: string; name: string } | null };
@@ -232,8 +233,26 @@ function EntityFaqQuestions({ scope, entity, bank, questionKey, onOpen, onCreate
   });
   const pendingQuestion = questionKey && selectedReadKey === selectedIdentity && data && !pending && !selectedPending && !error && !selectedError && !shownItems.some(item => item.question_key === questionKey)
     ? bank.items.find(item => item.question_key === questionKey && item.status === "proposed") : undefined;
+  const isOwnLevel = (item: ScopeQuestion) => item.own_level ?? (Boolean(item.own_answer) || item.display_state !== "inherited");
+  const ownItems = filteredItems.filter(isOwnLevel), inheritedItems = filteredItems.filter(item => !isOwnLevel(item));
+  const scopeLabel = scopeLabels[scope.type];
+  const emptyScopeMessage = scope.type === "project" ? workspaceText.faq_empty
+    : scope.type === "project_group" ? workspaceText.faq_scope_empty_group : workspaceText.faq_scope_empty_level.replace("{level}", scopeLabel);
+  const renderCard = (item: ScopeQuestion) => <article className={`workspace-faq-card ${item.own_answer ? "is-own" : item.display_state === "inherited" ? "is-inherited" : item.display_state === "missing" ? "is-missing" : ""}`} id={`question-${item.question_key}`} data-workspace-question={item.question_key} tabIndex={-1} key={item.question_key}>
+      <h3>{workspaceQuestionLabel(item.label, entity.projectName)}</h3><p className="workspace-faq-states">{item.is_core && <span>{workspaceText.required}</span>}<span>{item.display_state === "handoff" ? kindLabels.handoff : scopeQuestionStates[item.display_state] ?? stateLabel(item.content_state ?? item.own_answer?.state ?? "DRAFT")}</span></p>
+      {item.effective_answer && <><ExposureChip exposure={item.effective_answer.ai_exposure} /><p className="content-preserve">{workspaceName(item.effective_answer.short_answer)}</p>
+        {item.display_state === "inherited" && <p className="content-state">{workspaceText.inheritedFrom}{scopeLabels[item.effective_answer.source.scope_type]} · {workspaceName(item.effective_answer.source.name)}</p>}
+        <p>{item.effective_answer.author?.name}{item.effective_answer.approver?.name && <> · {item.effective_answer.approver.name}</>}</p></>}
+      <div className="workspace-faq-facts">{item.facts.map(fact => <p key={fact.field_key}>{fact.available ? fact.text || String(fact.value ?? "") : fact.target ? <a href={workspaceHref(fact.target)}>{catalog?.items.find(field => field.field_key === fact.field_key)?.label.th ?? workspaceText.data}</a> : workspaceText.fact_unavailable}{fact.unit && <> {fact.unit}</>}{fact.as_of && <> · {contentDate(fact.as_of)}</>}</p>)}</div>
+      <div className="content-actions">
+        {item.own_answer && <button className="button secondary" onClick={() => onOpen(item.own_answer!.id)}>{workspaceText.faq} · {workspaceQuestionLabel(item.label, entity.projectName)}</button>}
+        {!item.own_answer && item.targets.create_override && item.display_state !== "not_applicable" && permissions.can("knowledge", "edit") && <button className="button secondary" onClick={() => onCreate(item.question_key)}>{item.display_state === "inherited" && scope.type === "project" ? workspaceText.override : workspaceText.newFaq}</button>}
+        {item.targets.edit_source && item.effective_answer && <a className="button secondary" href={workspaceHref(item.targets.edit_source, { faq: item.effective_answer.id })}>{workspaceText.editSource} · {workspaceText.affected_projects} {item.effective_answer.source.affected_project_count}</a>}
+        {item.legacy_clusters.map(cluster => <div key={cluster.id}><ul className="intake-holds">{cluster.holds.map(hold => <li key={hold}>{holdLabels[hold] ?? hold}</li>)}</ul><a className="button secondary" href={workspaceHref(cluster.target, { cluster: cluster.id })}>{workspaceText.suggestions}</a></div>)}
+      </div>
+    </article>;
   return <div className="workspace-faq">
-    <p className="content-state">{scopeLabels[scope.type]} · {scope.name ?? scope.id}{scope.type === "project" && scope.name && <> · {scope.id}</>}</p>
+    <p className="workspace-faq-scope"><span className="workspace-faq-scope-badge" data-workspace-faq-scope={scope.type}>{scopeLabel}</span> · {scope.name ?? scope.id}{scope.type === "project" && scope.name && <> · {scope.id}</>}<span className="field-help"> · {faqScopeOwnership[scope.type]}</span></p>
     <form className="workspace-search" onSubmit={event => { event.preventDefault(); setTerm(search.trim()); }}><label>{workspaceText.searchFaq}<input type="search" value={search} maxLength={200} onChange={event => setSearch(event.target.value)} /></label><button className="button secondary">{workspaceText.search}</button></form>
     {shownItems.length > 0 && (
       <div className="workspace-faq-filter-bar" role="group" aria-label="กรองคำถามตามสถานะ">
@@ -248,25 +267,22 @@ function EntityFaqQuestions({ scope, entity, bank, questionKey, onOpen, onCreate
     {selectedError && <p className="notice error" role="alert">{selectedError} <button className="button secondary" onClick={() => setRetry(value => value + 1)}>{workspaceText.retry}</button></p>}
     {selectedPending && <p role="status">{workspaceText.loading}</p>}
     {pending && !data && <p role="status">{workspaceText.loading}</p>}
-    {filteredItems.map(item => <article className={`workspace-faq-card ${item.own_answer ? "is-own" : item.display_state === "inherited" ? "is-inherited" : item.display_state === "missing" ? "is-missing" : ""}`} id={`question-${item.question_key}`} data-workspace-question={item.question_key} tabIndex={-1} key={item.question_key}>
-      <h3>{workspaceQuestionLabel(item.label, entity.projectName)}</h3><p className="workspace-faq-states">{item.is_core && <span>{workspaceText.required}</span>}<span>{item.display_state === "handoff" ? kindLabels.handoff : scopeQuestionStates[item.display_state] ?? stateLabel(item.content_state ?? item.own_answer?.state ?? "DRAFT")}</span></p>
-      {item.effective_answer && <><ExposureChip exposure={item.effective_answer.ai_exposure} /><p className="content-preserve">{workspaceName(item.effective_answer.short_answer)}</p>
-        {item.display_state === "inherited" && <p className="content-state">{workspaceText.inheritedFrom}{scopeLabels[item.effective_answer.source.scope_type]} · {workspaceName(item.effective_answer.source.name)}</p>}
-        <p>{item.effective_answer.author?.name}{item.effective_answer.approver?.name && <> · {item.effective_answer.approver.name}</>}</p></>}
-      <div className="workspace-faq-facts">{item.facts.map(fact => <p key={fact.field_key}>{fact.available ? fact.text || String(fact.value ?? "") : fact.target ? <a href={workspaceHref(fact.target)}>{catalog?.items.find(field => field.field_key === fact.field_key)?.label.th ?? workspaceText.data}</a> : workspaceText.fact_unavailable}{fact.unit && <> {fact.unit}</>}{fact.as_of && <> · {contentDate(fact.as_of)}</>}</p>)}</div>
-      <div className="content-actions">
-        {item.own_answer && <button className="button secondary" onClick={() => onOpen(item.own_answer!.id)}>{workspaceText.faq} · {workspaceQuestionLabel(item.label, entity.projectName)}</button>}
-        {!item.own_answer && item.targets.create_override && item.display_state !== "not_applicable" && permissions.can("knowledge", "edit") && <button className="button secondary" onClick={() => onCreate(item.question_key)}>{item.display_state === "inherited" && scope.type === "project" ? workspaceText.override : workspaceText.newFaq}</button>}
-        {item.targets.edit_source && item.effective_answer && <a className="button secondary" href={workspaceHref(item.targets.edit_source, { faq: item.effective_answer.id })}>{workspaceText.editSource} · {workspaceText.affected_projects} {item.effective_answer.source.affected_project_count}</a>}
-        {item.legacy_clusters.map(cluster => <div key={cluster.id}><ul className="intake-holds">{cluster.holds.map(hold => <li key={hold}>{holdLabels[hold] ?? hold}</li>)}</ul><a className="button secondary" href={workspaceHref(cluster.target, { cluster: cluster.id })}>{workspaceText.suggestions}</a></div>)}
-      </div>
-    </article>)}
-    {pendingQuestion && <article className="workspace-faq-card" data-workspace-question={pendingQuestion.question_key} tabIndex={-1}>
-      <h3>{workspaceQuestionLabel(pendingQuestion.question_template, entity.projectName)}</h3>
-      <p className="workspace-faq-states"><span>{workspaceText.faq_question_pending}</span></p>
-      <p>{workspaceText.faq_question_pending_explanation}</p>
-      <a className="button secondary" href="/settings?section=bank">{workspaceText.bank}</a>
-    </article>}
+    {(ownItems.length > 0 || pendingQuestion) && <section className="workspace-faq-section" aria-label={workspaceText.faq_scope_own} data-workspace-faq-section="own">
+      <h2>{workspaceText.faq_scope_own}</h2>
+      {ownItems.map(renderCard)}
+      {pendingQuestion && <article className="workspace-faq-card" data-workspace-question={pendingQuestion.question_key} tabIndex={-1}>
+        <h3>{workspaceQuestionLabel(pendingQuestion.question_template, entity.projectName)}</h3>
+        <p className="workspace-faq-states"><span>{workspaceText.faq_question_pending}</span></p>
+        <p>{workspaceText.faq_question_pending_explanation}</p>
+        <a className="button secondary" href="/settings?section=bank">{workspaceText.bank}</a>
+      </article>}
+    </section>}
+    {ownItems.length === 0 && inheritedItems.length > 0 && !term.trim() && !questionKey && <p className="notice" role="status" data-workspace-faq-inherited-only>{workspaceText.faq_scope_inherited_only.replace("{level}", scopeLabel)}</p>}
+    {inheritedItems.length > 0 && <section className="workspace-faq-section is-inherited" aria-label={workspaceText.faq_scope_inherited} data-workspace-faq-section="inherited">
+      <h2>{workspaceText.faq_scope_inherited}</h2>
+      <p className="field-help">{workspaceText.faq_scope_inherited_hint}</p>
+      {inheritedItems.map(renderCard)}
+    </section>}
     {data && shownItems.length > 0 && !filteredItems.length && !pendingQuestion && <p>{workspaceText.empty}</p>}
     {data && !shownItems.length && !selectedPending && !pendingQuestion && (
       scope.type === "business" && scope.id !== "residential" && !term.trim() ? (
@@ -278,7 +294,10 @@ function EntityFaqQuestions({ scope, entity, bank, questionKey, onOpen, onCreate
           </div>
         </div>
       ) : (
-        <p>{term.trim() ? workspaceText.empty : workspaceText.faq_empty}</p>
+        <div className="content-empty" data-workspace-faq-empty>
+          <p>{term.trim() ? workspaceText.empty : emptyScopeMessage}</p>
+          {scope.type !== "project" && !term.trim() && <a className="button secondary" href="/settings?section=bank">{workspaceText.bank}</a>}
+        </div>
       )
     )}
     {data?.next_cursor && <button className="button secondary" disabled={pending} onClick={() => void more()}>{workspaceText.more}</button>}

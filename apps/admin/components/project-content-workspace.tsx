@@ -99,7 +99,7 @@ export function ProjectContentWorkspace({ projectId: id, navigationBlocked = fal
   return <div className="content-workspace entity-embedded-content">
     {!canEdit && <p className="read-only-note" role="status">{permissions.can("projects", "approve") ? "สิทธิ์ตรวจและอนุมัติข้อมูล" : "สิทธิ์ดูข้อมูลเท่านั้น"}</p>}
     {editing && <p className="read-only-note" role="status">กรุณาบันทึกหรือยกเลิกการแก้ไขก่อนเปลี่ยนหมวด</p>}
-    <nav className="content-tabs" aria-label="ส่วนเนื้อหา">{categories.map(group => <button type="button" key={group.key}
+    <nav className="content-tabs" aria-label="ส่วนเนื้อหา">{categories.filter(group => group.key !== "english").map(group => <button type="button" key={group.key}
       aria-current={group === category ? "page" : undefined} disabled={group !== category && !canOpen(group.key)}
       onClick={() => { if (group !== category) choose(group.key); }}>{group.label}</button>)}</nav>
     {category.sections.length === 1 ? <div key={tab} id={"project-content-" + tab}>{editor}</div> :
@@ -108,5 +108,8 @@ export function ProjectContentWorkspace({ projectId: id, navigationBlocked = fal
           disabled={value !== tab && !canOpen(value)} onClick={() => { if (value !== tab) choose(value); }}>{labels[value]}</button></h2>
         <div id={"project-editor-" + value} hidden={value !== tab}>{value === tab && editor}</div>
       </section>)}
+    {tab !== "english" && <div className="content-actions">
+      <button type="button" className="button text-button" disabled={!canOpen("english")} onClick={() => choose("english")}>{labels.english}</button>
+    </div>}
   </div>;
 }
