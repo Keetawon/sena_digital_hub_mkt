@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { HubApiUnavailable } from "./hub-account";
 
-const VERIFIED_TTL_MS = 1_500;
+const VERIFIED_TTL_MS = 15_000;
 const MAX_ENTRIES = 64;
 
 const inFlight = new Map<string, Promise<User | null>>();

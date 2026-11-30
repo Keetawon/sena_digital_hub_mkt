@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { ActorName, useHubPermissions } from "./accounts";
 import { canSpecial, capabilityKey } from "@/lib/hub-permissions";
@@ -17,6 +17,7 @@ import { publicationBase, publicationHref, publicationIssue, publicationLabel, p
   type PublicationQueue, type PublicationReview, type PublishedResult, type ReleaseHistory, type WebPage,
   type WebVersion, type WebWorkspace } from "@/lib/content-workflow";
 import "./content-workflow.css";
+import "./publication-workspace.css";
 
 const selectionLimit = 100;
 function ItemLink({ item, fallback, linkText }: { item: PublicationDescriptor; fallback: string; linkText?: string }) {
@@ -55,6 +56,7 @@ type Command = { kind: "return"; item: PublicationDescriptor; label: string }
 
 export function PublicationWorkspace() {
   const permissions = useHubPermissions(), authority = capabilityKey(permissions.account);
+  const prepareFormId = useId(), reasonInput = useRef<HTMLTextAreaElement>(null), reviewHeading = useRef<HTMLHeadingElement>(null);
   const webAllowed = permissions.account?.status === "ACTIVE" && permissions.can("knowledge");
   const allowed = permissions.account?.status === "ACTIVE" && (webAllowed || permissions.can("releases"));
   const publisher = allowed && canSpecial(permissions.capabilities, "knowledge.publish_web");
@@ -140,7 +142,7 @@ export function PublicationWorkspace() {
     finally { busy.current = false; setPending(false); }
   }
   async function publish() {
-    if (busy.current || sourceBusy || exposureEditing || !publisher || !review?.can_publish || review.state !== "IN_REVIEW" || !confirmed) return;
+    if (busy.current || sourceBusy || exposureEditing || !publisher || !review?.can_publish || review.id !== publicationId || review.state !== "IN_REVIEW" || !confirmed) return;
     busy.current = true; setPending(true); setReviewError(null);
     try {
       const value = await request<PublishedResult>(publicationBase + "/publish", "POST", { publication_id: review.id, expected_digest: review.digest });
@@ -176,12 +178,19 @@ export function PublicationWorkspace() {
   }
   const returnItem = (item: PublicationItem) => startCommand({ kind: "return", item, label: publicationLabel(item, item.item_key) });
   const commandTitle = command?.kind === "return" ? text.return + " · " + command.label : command?.kind === "rollback" ? text.rollback_release : command?.kind === "pointer" && command.version ? text.restore_version : text.withdraw_page;
+  const canPrepare = publisher && queue?.can_publish;
+  const prepareDocked = canPrepare && selected.length > 0;
+  const confirmDocked = publisher && review?.id === publicationId && review.state === "IN_REVIEW" ? review : null;
+  const prepareActions = <>
+    <button type="submit" form={prepareFormId} className="button primary" disabled={pending || !selected.length || !reason.trim()}>{text.prepare_review} ({selected.length})</button>
+    <button type="button" className="button secondary" disabled={pending || !selected.length} onClick={() => setSelected([])}>{text.clear_selection}</button>
+  </>;
   if (configuration) return <section className="publication-workspace"><h1 id="registry-title" tabIndex={-1}>{text.queue}</h1>
     <nav className="publication-toolbar"><button type="button" className="button secondary" disabled={configurationDirty}
       onClick={() => location.navigate({ tab: null, page: null, item: null, field: null, publication: null, release: null })}>{text.queue}</button></nav>
     {webAllowed ? <WebPublication configurationOnly onEditingChange={setConfigurationDirty} /> : <p>{text.permission_required}</p>}
   </section>;
-  return <section className="publication-workspace"><h1 id="registry-title" tabIndex={-1}>{text.queue}</h1>
+  return <section className={`publication-workspace${prepareDocked || confirmDocked ? " has-publication-dock" : ""}`}><h1 id="registry-title" tabIndex={-1}>{text.queue}</h1>
     <ErrorSummary message={error ? workflowFailure(error) : ""} />
     {!allowed ? <p>{text.permission_required}</p> : <>
       {loading && <p role="status">{text.loading}</p>}
@@ -207,13 +216,12 @@ export function PublicationWorkspace() {
           </li>;
         })}</ul>{!queue.items.some(item => item.system === system) && <p>{text.publication_queue_empty}</p>}
       </section>)}
-      {publisher && queue?.can_publish && <form onSubmit={event => { event.preventDefault(); void prepare(); }}>
+      {canPrepare && <form id={prepareFormId} onSubmit={event => { event.preventDefault(); void prepare(); }}>
         <p>{text.select_item} · {selected.length} / {selectionLimit}</p>
-        <label className="workflow-reason">{text.reason}<textarea value={reason} rows={3} maxLength={2000} required disabled={pending} onChange={event => setReason(event.target.value)} /></label>
-        <div className="workflow-actions"><button className="button primary" disabled={pending || !selected.length || !reason.trim()}>{text.prepare_review} ({selected.length})</button>
-          <button type="button" className="button secondary" disabled={pending || !selected.length} onClick={() => setSelected([])}>{text.clear_selection}</button></div>
+        <label className="workflow-reason">{text.reason}<textarea ref={reasonInput} value={reason} rows={3} maxLength={2000} required disabled={pending} onChange={event => setReason(event.target.value)} /></label>
+        {!prepareDocked && <div className="workflow-actions">{prepareActions}</div>}
       </form>}
-      {(publicationId || result) && <section className="publication-review" aria-label={text.review_publication}><h2>{text.review_publication}</h2>
+      {(publicationId || result) && <section className="publication-review" aria-label={text.review_publication}><h2 ref={reviewHeading} tabIndex={-1}>{text.review_publication}</h2>
         <ErrorSummary message={reviewError ? workflowFailure(reviewError) : ""} />{reviewLoading && <p role="status">{text.loading}</p>}
         {review && <><p>{review.reason} · {review.state === "IN_REVIEW" ? text.prepared : workflowStateLabel(review.state)}</p>{review.pages.map((page, index) => {
           const label = publicationLabel(page, page.page_key ?? page.member?.public_id ?? page.member?.entity_id ?? String(index + 1));
@@ -223,7 +231,7 @@ export function PublicationWorkspace() {
             <Comparison before={page.previous ?? null} after={page.preview} beforeRedacted={page.previous_redacted} afterRedacted={page.preview_redacted} expanded={page.system === "release" || page.previous_redacted || page.preview_redacted} />{page.html && !page.preview_redacted && page.system !== "release" && <Preview html={page.html} label={label} />}
             <ItemResults items={page.items} mayReturn={publisher} pending={pending} onReturn={returnItem} onExposureChanged={() => setRefresh(value => value + 1)} onExposureEditing={setExposureEditing} />
           </article>;
-        })}{review.state === "IN_REVIEW" && publisher && <><label className="publication-selection"><input type="checkbox" checked={confirmed} disabled={pending || !review.can_publish} onChange={event => setConfirmed(event.target.checked)} /><span>{text.confirm_publication}</span></label><button className="button primary" disabled={pending || !review.can_publish || !confirmed} onClick={() => void publish()}>{text.publish}</button></>}</>}
+        })}</>}
         {result && <section aria-live="polite"><h3>{text.publication_results}</h3><p>{workflowStateLabel(result.state)}</p>{result.outcomes.map((outcome, index) => <article key={outcome.page_key ?? outcome.member?.entity_id ?? index}>
           <h4><ItemLink item={outcome} fallback={outcome.page_key ?? outcome.member?.public_id ?? outcome.member?.entity_id ?? String(index + 1)} /></h4>
           {outcome.status && <p>{outcome.status === "REJECTED" ? text.rejected : workflowStateLabel(outcome.status)}</p>}{outcome.code && <p>{publicationIssue(outcome.code)}</p>}
@@ -253,6 +261,21 @@ export function PublicationWorkspace() {
           {canRollback(release) && <button className="button secondary" disabled={pending} onClick={() => startCommand({ kind: "rollback", release })}>{text.rollback_release}</button>}
         </>}
       </section>}
+      {(prepareDocked || confirmDocked) && <div className="publication-action-dock" role="region" aria-label="การเผยแพร่รายการที่เลือก">
+        {prepareDocked && <div className="workflow-actions">
+          {!reason.trim() && <button type="button" className="button secondary" disabled={pending} onClick={() => {
+            reasonInput.current?.scrollIntoView({ block: "center" }); reasonInput.current?.focus({ preventScroll: true });
+          }}>กรอกเหตุผล</button>}
+          {prepareActions}
+        </div>}
+        {confirmDocked && <div className="workflow-actions">
+          <button type="button" className="button secondary" onClick={() => {
+            reviewHeading.current?.scrollIntoView({ block: "center" }); reviewHeading.current?.focus({ preventScroll: true });
+          }}>{text.review_publication}</button>
+          <label className="publication-selection"><input type="checkbox" checked={confirmed} disabled={pending || !confirmDocked.can_publish} onChange={event => setConfirmed(event.target.checked)} /><span>{text.confirm_publication}</span></label>
+          <button type="button" className="button primary" disabled={pending || !confirmDocked.can_publish || !confirmed} onClick={() => void publish()}>{text.publish}</button>
+        </div>}
+      </div>}
     </>}
     {command && <DetailDialog dialogId="publication-command" title={commandTitle} onClose={closeCommand}>
       <form className="workflow-form" onSubmit={event => { event.preventDefault(); void runCommand(); }}><ErrorSummary message={commandError ? workflowFailure(commandError) : ""} />

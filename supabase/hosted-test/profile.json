@@ -518,6 +518,16 @@
       "name": "202611300103_faq_scope_hierarchy.sql",
       "canonical_sha256": "b73585245161745916dcef63dba3c81abda81c9fb35e9a12e3cd316197e8c577",
       "executed_sha256": "b73585245161745916dcef63dba3c81abda81c9fb35e9a12e3cd316197e8c577"
+    },
+    {
+      "name": "202611300104_workspace_approval_inventory.sql",
+      "canonical_sha256": "0f08433e3ba35f52c936da37fff400ee7ce71e61b103b1d1929f46dd5ac42760",
+      "executed_sha256": "0f08433e3ba35f52c936da37fff400ee7ce71e61b103b1d1929f46dd5ac42760"
+    },
+    {
+      "name": "202611300105_query_speed_optimization.sql",
+      "canonical_sha256": "486511465400a9cad347c4fddc03ccd8bd3588ba92be95f16792e077e4bbcc04",
+      "executed_sha256": "486511465400a9cad347c4fddc03ccd8bd3588ba92be95f16792e077e4bbcc04"
     }
   ]
 }

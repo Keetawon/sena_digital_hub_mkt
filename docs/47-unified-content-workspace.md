@@ -150,8 +150,11 @@ confirmed grouping has its own project page.
 
 Every section shows its state chip («ร่าง», «รออนุมัติ», «อนุมัติแล้ว»,
 «บนเว็บ», «ถูกส่งกลับ»), any «ข้อเสนอจากเว็บเดิม» chip, and its own
-«ส่งอนุมัติ» button. The page header has «ส่งอนุมัติทั้งหมดที่แก้». A Manager
-also sees «แก้และอนุมัติ» (N1).
+«ส่งอนุมัติ» button. The main header and the compact bar below the app bar
+share the same saved-item inventory. The compact bar appears after the main
+header scrolls out of view. Editors can use «ส่งอนุมัติทั้งหมดที่แก้» and
+«โหลดข้อมูลล่าสุด» from either header. Managers see
+«อนุมัติทั้งหมดที่รออนุมัติ» when they can approve an item in that scope.
 
 To make editing smooth across all four KM levels without losing deep-link or
 keyboard tab contracts, each entity page renders:
@@ -418,6 +421,11 @@ States for every content kind that reaches the website:
   other items of a batch.
 - Manager «แก้และอนุมัติ» saves a new version and approves it in one
   transaction. The reason is required and history shows «อนุมัติงานที่แก้เอง».
+- «อนุมัติทั้งหมดที่รออนุมัติ» lists only items the Manager can approve in the
+  current workspace. The confirmation flags internal-only content and requires
+  «เหตุผล» if any decision requires one. Each item is checked and recorded by
+  the existing approval command against its displayed source hash. A failed
+  item has its own result and does not block the other decisions.
 - Editing after approval or publication creates a new draft. The website keeps
   the published version until the new one is approved and published.
 - Add per-item approval to content kinds that currently go from submission to
@@ -441,6 +449,9 @@ States for every content kind that reaches the website:
 - Single queue «เผยแพร่» (N6) lists approved items grouped by website page and
   by legacy release target (brand, project with models, promotion). Both
   publication systems keep their snapshots, history, withdrawal and rollback.
+  The queue keeps preparation and confirmation actions at the bottom of the
+  viewport while items are selected or a publication is ready for review. The
+  selected brand-logo approval action uses the same bottom placement.
   Do not rewrite existing release or web-page versions.
 
 ## 6. Levels data (N3)

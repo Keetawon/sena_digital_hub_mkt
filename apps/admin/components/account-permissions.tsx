@@ -1,5 +1,5 @@
 "use client";
-import { useId } from "react";
+import { useId, useState } from "react";
 import type { AccountAccess, PermissionCatalogTab, PermissionTemplate, TemplateRef } from "@/lib/hub-permissions";
 import "./account-permissions.css";
 
@@ -53,4 +53,12 @@ export function PermissionDiff({ before, after, catalog }: { before: AccountAcce
   const versionedLabel = (access: AccountAccess) => `${templateLabel(access, catalog)}${access.template ? ` · รุ่น ${access.template.version}` : ""}`;
   return <div className="permission-diff" aria-label="ความแตกต่างของสิทธิ์">{!tabs.length && !templateChanged && !manageChanged ? <p>ยังไม่มีการเปลี่ยนแปลง</p> : <><p><strong>ตรวจการเปลี่ยนแปลงก่อนบันทึก</strong></p><ul>{templateChanged && <li>แม่แบบ: {versionedLabel(before)} → {versionedLabel(after)}</li>}{tabs.map(tab => <li key={tab.tab}>{tab.label_th}: {describe(before.tabs[tab.tab] || [], tab)} → {describe(after.tabs[tab.tab] || [], tab)}</li>)}{manageChanged && <li>จัดการผู้ใช้: {before.can_manage_users ? "ได้" : "ไม่ได้"} → {after.can_manage_users ? "ได้" : "ไม่ได้"}</li>}</ul></>}</div>;
 }
-export function PermissionChips({ access, catalog }: { access: AccountAccess; catalog: Catalog }) { return <div className="permission-chips">{catalog.tabs.filter(tab => (access.tabs[tab.tab] || []).length).map(tab => <span key={tab.tab} className="account-pill">{tab.label_th} · {(access.tabs[tab.tab] || []).map(level => levelLabels[level] || "พิเศษ").join("/")}</span>)}{access.can_manage_users && <span className="account-pill">จัดการผู้ใช้</span>}</div>; }
+// With `limit`, only the first tabs are shown and the rest sit behind a "+N แท็บ" toggle so table rows stay short.
+export function PermissionChips({ access, catalog, limit }: { access: AccountAccess; catalog: Catalog; limit?: number }) {
+  const id = useId(), [expanded, setExpanded] = useState(false);
+  const tabs = catalog.tabs.filter(tab => (access.tabs[tab.tab] || []).length);
+  const collapsible = !!limit && tabs.length > limit, collapsed = collapsible && !expanded;
+  const shown = collapsed ? tabs.slice(0, limit) : tabs;
+  const hiddenCount = collapsible ? tabs.length - (limit as number) : 0;
+  return <div className="permission-chips"><span id={id} className="permission-chips-list">{shown.map(tab => <span key={tab.tab} className="account-pill">{tab.label_th} · {(access.tabs[tab.tab] || []).map(level => levelLabels[level] || "พิเศษ").join("/")}</span>)}</span>{collapsible && <button type="button" className="button secondary permission-chips-toggle" aria-expanded={expanded} aria-controls={id} aria-label={collapsed ? `แสดงสิทธิ์อีก ${hiddenCount} แท็บ` : "ย่อรายการสิทธิ์"} title={collapsed ? tabs.slice(limit).map(tab => tab.label_th).join(", ") : undefined} onClick={() => setExpanded(!expanded)}>{collapsed ? `+${hiddenCount} แท็บ` : "ย่อรายการ"}</button>}{access.can_manage_users && <span className="account-pill">จัดการผู้ใช้</span>}</div>;
+}

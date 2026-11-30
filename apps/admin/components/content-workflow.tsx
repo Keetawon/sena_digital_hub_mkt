@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ActorName, useHubPermissions } from "./accounts";
 import { capabilityKey } from "@/lib/hub-permissions";
 import { request } from "./hub-request";
@@ -9,7 +9,7 @@ import { publicationValue } from "./publication-comparison";
 import { ExposureChip, InternalExposureNotice } from "./content-exposure";
 import { workflowAllowed, workflowCommand, workflowFailure, workflowKey, workflowReadPath, workflowRequiresReason, workflowMatchesSource,
   workflowText as text, submitWorkflowItems, loadWorkflowInventory, workflowSubmissionAllowed, workflowSubmitCommand, publicationHref,
-  type SubmissionItem, type SubmissionOutcome, type WorkflowAction, type WorkflowInventory, type WorkflowInventoryPage, type WorkflowInventoryScope,
+  type SubmissionOutcome, type WorkflowAction, type WorkflowInventory, type WorkflowInventoryItem, type WorkflowInventoryPage, type WorkflowInventoryScope, type WorkflowKind,
   type WorkflowInput, type WorkflowSnapshot, type WorkflowSourceStamp, type WorkflowSubmissionSnapshot, type WorkflowTarget } from "@/lib/content-workflow";
 import "./content-workflow.css";
 
@@ -69,25 +69,151 @@ export function useContentWorkflowItems(scope: WorkflowInventoryScope | null, { 
   return { scope: value?.scope ?? null, items: value?.items ?? [], complete: value !== null, loading, error, refresh };
 }
 
-// disabled describes other forms' dirty/busy state, not this header's own
-// onBusyChange. revision advances only after an ordinary form save/reload.
-export function SavedContentSubmission({ scope, revision, disabled = false, onChanged, onBusyChange, onExposureChanged }: {
-  scope: WorkflowInventoryScope | null; revision?: string | number; disabled?: boolean;
-  onChanged?: (outcomes: SubmissionOutcome[]) => void | Promise<void>; onBusyChange?: (pending: boolean) => void;
+type ApprovalOutcome = { item: WorkflowInventoryItem } & ({ status: "approved" } | { status: "failed"; error: unknown });
+
+const workflowKindLabels: Record<WorkflowKind, string> = {
+  project: "โครงการ", brand: "แบรนด์", model: "รหัสแบบจาก REM", faq: "คำถามที่พบบ่อย", section: "เนื้อหา", selling_point: "จุดขาย", contact: "ช่องทางติดต่อ",
+  fact: "ข้อมูลโครงการ", building: "อาคาร", facility: "ส่วนกลาง", feature: "นวัตกรรมและจุดเด่น", place: "สถานที่ใกล้เคียง", asset: "ไฟล์สื่อ",
+  project_asset: "สื่อโครงการ", brand_asset: "สื่อแบรนด์", type_asset: "สื่อแบบที่อยู่อาศัย", asset_context: "ข้อมูลประกอบสื่อ", media_link: "ลิงก์สื่อ", media_target: "ตำแหน่งแสดงสื่อ",
+  unit_type: "แบบที่อยู่อาศัย", price: "ราคา", disclosure: "ข้อมูลทางกฎหมาย", sales_term: "เงื่อนไขการขาย", programme: "โปรแกรมโซลูชัน", progress: "ความคืบหน้าการก่อสร้าง",
+  solar: "ข้อมูลโซลาร์", article: "บทความ", question: "คำถามมาตรฐาน", glossary: "คำศัพท์", promotion: "โปรโมชั่น", page_config: "การตั้งค่าหน้าเว็บ",
+};
+
+function inventoryLabel(item: WorkflowInventoryItem) {
+  return item.label?.th || item.label?.en || workflowKindLabels[item.kind];
+}
+
+// One inventory and one action owner serve the main and compact controls.
+export function SavedContentSubmission({ scope, revision, disabled = false, onChanged, onApproved, onBusyChange, onExposureChanged, renderHeaders }: {
+  scope: WorkflowInventoryScope; revision?: string | number; disabled?: boolean;
+  onChanged: (outcomes: SubmissionOutcome[]) => void | Promise<void>; onApproved: () => void | Promise<void>;
+  onBusyChange: (busy: boolean) => void;
   onExposureChanged?: () => void | Promise<void>;
+  renderHeaders: (actions: ReactNode, compactActions: ReactNode, details: ReactNode) => ReactNode;
 }) {
-  const inventory = useContentWorkflowItems(scope, { revision, blocked: disabled }), [pending, setPending] = useState(false);
-  if (!scope) return null;
-  return <div>
-    <ErrorSummary message={inventory.error ? workflowFailure(inventory.error) : ""} />
-    {inventory.loading && <p role="status">{text.loading}</p>}
-    <button type="button" className="button secondary" disabled={disabled || pending || inventory.loading} onClick={inventory.refresh}>{text.refresh}</button>
-    <SubmitAllContent key={JSON.stringify([scope.level, scope.id, scope.phase ?? null])}
-      items={inventory.items.map(item => ({ label: item.label.th || item.label.en || text.submit, href: publicationHref(item), snapshot: item }))}
-      disabled={disabled || inventory.loading || !inventory.complete} onChanged={onChanged}
-      onExposureChanged={async () => { await onExposureChanged?.(); inventory.refresh(); }}
-      onBusyChange={value => { setPending(value); onBusyChange?.(value); }} />
+  const permissions = useHubPermissions(), id = useId();
+  const inventory = useContentWorkflowItems(scope, { revision, blocked: disabled });
+  const [outcomes, setOutcomes] = useState<SubmissionOutcome[]>([]), [error, setError] = useState<unknown>(null);
+  const [pending, setPending] = useState(false), [exposureEditing, setExposureEditing] = useState(false);
+  const [batch, setBatch] = useState<WorkflowInventoryItem[] | null>(null), [reason, setReason] = useState("");
+  const [approvalResults, setApprovalResults] = useState<ApprovalOutcome[] | null>(null);
+  const busy = useRef(false), active = useRef(true), blocked = useRef(disabled), detailsRef = useRef<HTMLDivElement>(null);
+  blocked.current = disabled;
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+
+  const locked = disabled || pending || exposureEditing || inventory.loading || !inventory.complete;
+  const canEdit = ["projects", "brands", "knowledge"].some(tab => permissions.can(tab, "edit"));
+  const canReview = ["projects", "brands", "knowledge"].some(tab => permissions.can(tab, "approve"));
+  const completed = new Set(outcomes.filter(item => item.status === "submitted").map(item => workflowKey(item.snapshot) + item.snapshot.expected_hash));
+  const submittable = inventory.items.filter(item => workflowSubmissionAllowed(permissions.capabilities, item) && !completed.has(workflowKey(item) + item.expected_hash));
+  const approvable = inventory.items.filter(item => item.state === "IN_REVIEW" && workflowAllowed(permissions.capabilities, item, "approve"));
+  const internalDrafts = submittable.filter(item => item.ai_exposure === "internal");
+  const requiresReason = batch?.some(item => item.self_approval || workflowRequiresReason(item, "approve")) ?? false;
+  const byKey = batch ? new Map(approvable.map(item => [workflowKey(item), item])) : null;
+  const batchCurrent = batch?.every(item => {
+    const current = byKey?.get(workflowKey(item));
+    return current?.expected_hash === item.expected_hash && current.source_revision === item.source_revision
+      && current.approval_requires_reason === item.approval_requires_reason && current.self_approval === item.self_approval;
+  });
+  const exposureBusy = (value: boolean) => { setExposureEditing(value); onBusyChange(value); };
+  async function exposureChanged() { await onExposureChanged?.(); inventory.refresh(); }
+
+  async function submit() {
+    if (busy.current || locked || batch || !submittable.length) return;
+    busy.current = true; setPending(true); setError(null); onBusyChange(true);
+    try {
+      const result = await submitWorkflowItems(submittable.map(item => ({ label: inventoryLabel(item), href: publicationHref(item), snapshot: item })), item => {
+        if (!active.current) return Promise.reject({ status: 403 });
+        if (blocked.current) return Promise.reject({ code: "source_changed" });
+        const command = workflowSubmitCommand(item);
+        return request<WorkflowSubmissionSnapshot>(command.path, "POST", command.body);
+      });
+      if (!active.current) return;
+      setOutcomes(previous => [...previous.filter(item => !result.some(next => workflowKey(next.snapshot) === workflowKey(item.snapshot))), ...result]);
+      await onChanged(result);
+      // A Manager who can also edit may approve items just submitted here.
+      // Keep failed submit snapshots until an explicit reload, as before.
+      if (canReview && result.every(item => item.status === "submitted")) inventory.refresh();
+    } catch (error) { if (active.current) setError(error); }
+    finally { busy.current = false; if (active.current) { setPending(false); onBusyChange(false); } }
+  }
+
+  function openBatch() {
+    if (locked || busy.current || batch || !approvable.length) return;
+    setBatch(approvable); setReason(""); setApprovalResults(null); onBusyChange(true);
+  }
+  function closeBatch() {
+    if (busy.current) return;
+    setBatch(null); onBusyChange(false);
+  }
+  async function approve() {
+    if (busy.current || locked || !batch?.length || !batchCurrent || (requiresReason && !reason.trim())) return;
+    busy.current = true; setPending(true);
+    const results: ApprovalOutcome[] = [];
+    try {
+      for (const item of batch) {
+        if (!active.current) return;
+        try {
+          if (blocked.current) throw { code: "source_changed" };
+          const command = workflowCommand(item, "approve", { reason });
+          await request<WorkflowSnapshot>(command.path, "POST", command.body);
+          results.push({ item, status: "approved" });
+        } catch (error) { results.push({ item, status: "failed", error }); }
+      }
+      if (!active.current) return;
+      setApprovalResults(results);
+      inventory.refresh();
+      await onApproved();
+    } finally { busy.current = false; if (active.current) setPending(false); }
+  }
+
+  function controls(compact: boolean) {
+    return <>
+      {(canEdit || canReview) && <button type="button" className="button secondary" disabled={disabled || pending || Boolean(batch) || exposureEditing || inventory.loading} onClick={inventory.refresh}>{text.refresh}</button>}
+      {canEdit && <button type="button" className="button primary" disabled={locked || Boolean(batch) || !submittable.length} onClick={() => void submit()}>{text.submit_all} ({submittable.length})</button>}
+      {approvable.length > 0 && <button type="button" className="button secondary" disabled={locked || Boolean(batch)} onClick={openBatch}>{text.approve_all} ({approvable.length})</button>}
+      {compact && (outcomes.length > 0 || Boolean(error || inventory.error)) && <button type="button" className="button secondary" onClick={() => {
+        detailsRef.current?.scrollIntoView({ block: "center" }); detailsRef.current?.focus({ preventScroll: true });
+      }}>{outcomes.length ? text.submit_results : text.detail}</button>}
+    </>;
+  }
+  const details = <div className="workspace-workflow-feedback" ref={detailsRef} tabIndex={-1} role="region" aria-label={text.submit_all}>
+    <ErrorSummary message={inventory.error || error ? workflowFailure(inventory.error || error) : ""} />
+    {(inventory.loading || pending && !batch) && <p role="status">{text.loading}</p>}
+    {internalDrafts.length > 0 && <><p className="internal-edited-count">{text.internal_edited_count.replace("{n}", String(internalDrafts.length)).replace("{m}", String(submittable.length))}</p><details><summary>{text.submit_all} · <ExposureChip exposure="internal" /></summary>
+      <ul>{internalDrafts.map(item => <li key={workflowKey(item)}>{inventoryLabel(item)}<InternalExposureNotice exposure="internal" href={item.exposure_href} editor={item.exposure_editor} disabled={locked || Boolean(batch)} onEditingChange={exposureBusy} onChanged={exposureChanged} /></li>)}</ul>
+    </details></>}
+    {outcomes.length > 0 && <><h3>{text.submit_results}</h3><ul className="workflow-results" aria-live="polite">{outcomes.map(item => <li key={workflowKey(item.snapshot)}><strong>{publicationHref(item) ? <a href={publicationHref(item)!}>{item.label}</a> : item.label}</strong> · {item.status === "submitted" ? workflowStateLabel(item.result.state) : text.rejected}{item.status === "failed" && <p>{workflowFailure(item.error)}</p>}<InternalExposureNotice exposure={item.snapshot.ai_exposure} href={item.snapshot.exposure_href} editor={item.snapshot.exposure_editor} disabled={disabled || pending || Boolean(batch)} onEditingChange={exposureBusy} onChanged={exposureChanged} /></li>)}</ul></>}
   </div>;
+  return <>
+    {renderHeaders(controls(false), controls(true), details)}
+    {batch && <DetailDialog dialogId={id} title={`${text.approve_all} (${batch.length})`} onClose={closeBatch}>
+      {approvalResults ? <div aria-live="polite">
+        <h3>{text.approve_results}</h3>
+        <ul className="workflow-results">{approvalResults.map(({ item, ...result }) => <li key={workflowKey(item)}>
+          <strong>{inventoryLabel(item)}</strong> · {workflowKindLabels[item.kind]} · {result.status === "approved" ? text.APPROVED : text.rejected}
+          {result.status === "failed" && <p>{workflowFailure(result.error)}</p>}
+        </li>)}</ul>
+      </div> : <form className="workflow-form" onSubmit={event => { event.preventDefault(); void approve(); }}>
+        <ul className="workflow-results">{batch.map(item => <li key={workflowKey(item)}>
+          <strong>{inventoryLabel(item)}</strong> · {workflowKindLabels[item.kind]}
+          <div className="workflow-batch-warnings">
+            {(item.self_approval || workflowRequiresReason(item, "approve")) && <span className="km-status-badge is-warning">{text.self_approval} · ต้องระบุเหตุผล</span>}
+            {item.ai_exposure === "internal" && <ExposureChip exposure="internal" />}
+          </div>
+        </li>)}</ul>
+        <label className="workflow-reason" htmlFor={`${id}-reason`}>{text.reason}
+          <textarea id={`${id}-reason`} rows={3} maxLength={2000} required={requiresReason} value={reason} disabled={pending} onChange={event => setReason(event.target.value)} />
+        </label>
+        {!pending && !batchCurrent && <p role="status">{text.stale_item}</p>}
+        {pending && <p role="status">กำลังอนุมัติรายการ…</p>}
+        <div className="workflow-actions">
+          <button type="button" className="button secondary" disabled={pending} onClick={closeBatch}>{text.cancel}</button>
+          <button className="button primary" disabled={locked || !batchCurrent || requiresReason && !reason.trim()}>ยืนยันอนุมัติ ({batch.length})</button>
+        </div>
+      </form>}
+    </DetailDialog>}
+  </>;
 }
 
 export type ContentWorkflowProps = {
@@ -163,43 +289,6 @@ export function ContentWorkflow({ target, label, revision, disabled = false, sub
         <div className="workflow-actions"><button type="button" className="button secondary" disabled={workflow.pending || preparing} onClick={() => setChoice(null)}>{text.cancel}</button><button className="button primary" disabled={locked || workflowRequiresReason(item, choice) && !reason.trim() || choice !== "save_approve" && Boolean(draft?.dirty) || choice === "save_approve" && (!draft?.valid || !sourceMatches)}>{text[choice]}</button></div>
       </form>
     </DetailDialog>}
-  </section>;
-}
-
-export function SubmitAllContent({ items, disabled = false, onChanged, onBusyChange, onExposureChanged }: {
-  items: SubmissionItem[]; disabled?: boolean; onChanged?: (outcomes: SubmissionOutcome[]) => void | Promise<void>; onBusyChange?: (pending: boolean) => void;
-  onExposureChanged?: () => void | Promise<void>;
-}) {
-  const permissions = useHubPermissions(), authority = capabilityKey(permissions.account);
-  const [outcomes, setOutcomes] = useState<SubmissionOutcome[]>([]), [pending, setPending] = useState(false), [error, setError] = useState<unknown>(null);
-  const [exposureEditing, setExposureEditing] = useState(false);
-  const exposureBusy = (value: boolean) => { setExposureEditing(value); onBusyChange?.(value); };
-  const busy = useRef(false), scope = useRef(authority), blocked = useRef(disabled); scope.current = authority; blocked.current = disabled;
-  const completed = new Set(outcomes.filter(item => item.status === "submitted").map(item => workflowKey(item.snapshot) + item.snapshot.expected_hash));
-  const eligible = items.filter(item => workflowSubmissionAllowed(permissions.capabilities, item.snapshot) && !completed.has(workflowKey(item.snapshot) + item.snapshot.expected_hash));
-  useEffect(() => { setOutcomes([]); setError(null); }, [authority]);
-  async function submit() {
-    if (busy.current || disabled || exposureEditing || !eligible.length) return;
-    busy.current = true; setPending(true); setError(null); onBusyChange?.(true);
-    try {
-      const result = await submitWorkflowItems(eligible, item => {
-        if (scope.current !== authority) return Promise.reject({ status: 403 });
-        if (blocked.current) return Promise.reject({ code: "source_changed" });
-        const command = workflowSubmitCommand(item); return request<WorkflowSubmissionSnapshot>(command.path, "POST", command.body);
-      });
-      if (scope.current !== authority) return;
-      setOutcomes(previous => [...previous.filter(item => !result.some(next => workflowKey(next.snapshot) === workflowKey(item.snapshot))), ...result]);
-      await onChanged?.(result);
-    } catch (error) { if (scope.current === authority) setError(error); }
-    finally { busy.current = false; setPending(false); onBusyChange?.(false); }
-  }
-  return <section className="content-workflow" aria-label={text.submit_all}>
-    {eligible.some(item => item.snapshot.ai_exposure === "internal") && <><p className="internal-edited-count">{text.internal_edited_count.replace("{n}", String(eligible.filter(item => item.snapshot.ai_exposure === "internal").length)).replace("{m}", String(eligible.length))}</p><details><summary>{text.submit_all} · <ExposureChip exposure="internal" /></summary>
-      <ul>{eligible.filter(item => item.snapshot.ai_exposure === "internal").map(item => <li key={workflowKey(item.snapshot)}>{item.label}<InternalExposureNotice exposure="internal" href={item.snapshot.exposure_href} editor={item.snapshot.exposure_editor} disabled={disabled || pending} onEditingChange={exposureBusy} onChanged={async () => { await onExposureChanged?.(); }} /></li>)}</ul>
-    </details></>}
-    <button type="button" className="button primary" disabled={disabled || pending || exposureEditing || !eligible.length} onClick={() => void submit()}>{text.submit_all} ({eligible.length})</button>
-    {pending && <p role="status">{text.loading}</p>}<ErrorSummary message={error ? workflowFailure(error) : ""} />
-    {outcomes.length > 0 && <><h3>{text.submit_results}</h3><ul className="workflow-results" aria-live="polite">{outcomes.map(item => <li key={workflowKey(item.snapshot)}><strong>{publicationHref(item) ? <a href={publicationHref(item)!}>{item.label}</a> : item.label}</strong> · {item.status === "submitted" ? workflowStateLabel(item.result.state) : text.rejected}{item.status === "failed" && <p>{workflowFailure(item.error)}</p>}<InternalExposureNotice exposure={item.snapshot.ai_exposure} href={item.snapshot.exposure_href} editor={item.snapshot.exposure_editor} disabled={disabled || pending} onEditingChange={exposureBusy} onChanged={async () => { await onExposureChanged?.(); }} /></li>)}</ul></>}
   </section>;
 }
 

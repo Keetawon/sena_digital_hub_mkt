@@ -28,6 +28,7 @@ import { ContentHistory, ContentTimeline } from "./content-history";
 import { ContextualPromotions, PromotionOverview } from "./contextual-promotions";
 import { legacyWorkspaceHref, workspaceApi, workspaceHref, workspaceName, workspaceQuestionLabel, workspaceText as text, workspaceTabs, tabLabels, type WorkspaceEntity, type WorkspaceItem, type WorkspaceLevel, type WorkspaceTab } from "@/lib/unified-workspace";
 import "./unified-workspace.css";
+import "./entity-workspace.css";
 type OverviewItem = WorkspaceItem & { priority?: "required" | "recommended"; questionPending?: boolean };
 const levelHubMeta: Record<WorkspaceLevel, { badge: string; hubLabel: string; hubHref: string; hubCap: "knowledge" | "brands" | "projects" | "groups" }> = {
   corporate: { badge: "องค์กรหลัก SENA", hubLabel: "KM องค์กรและธุรกิจอื่น", hubHref: "/website?view=businesses", hubCap: "knowledge" },
@@ -84,11 +85,35 @@ export function EntityWorkspace({ level, id, role }: { level: WorkspaceLevel; id
   const [headerBusy, setHeaderBusy] = useState(false), [inventoryRevision, setInventoryRevision] = useState(0), [editorRevision, setEditorRevision] = useState(0);
   const businessEditing = useCallback((value: boolean) => { setEditing(value); setPrimaryBusy(value); setPrimaryPending(value); }, []);
   const location = useContentLocation(primaryDirty || editing || suggestionEditing || headerBusy), root = useRef<HTMLDivElement>(null);
+  const mainHeader = useRef<HTMLElement>(null);
+  const [miniHeaderVisible, setMiniHeaderVisible] = useState(false);
   const [legacyHistoryOpen, setLegacyHistoryOpen] = useState(false);
   const [showAllMembers, setShowAllMembers] = useState(false);
   const phase = level === "project" || level === "unit_type" ? location.params.get("phase") : null, section = location.params.get("section"), queryTab = location.params.get("tab");
   const path = workspaceApi(level, id) + (phase ? "?phase=" + encodeURIComponent(phase) : "");
   const activeIdentity = path + authority, active = useRef(activeIdentity); active.current = activeIdentity;
+  const hasWorkspace = data !== null && dataIdentity === activeIdentity;
+  useEffect(() => {
+    const workspace = root.current, header = mainHeader.current;
+    if (!hasWorkspace || !workspace || !header) return;
+    const topbar = workspace.closest(".main-shell")?.querySelector<HTMLElement>(":scope > .topbar");
+    let observer: IntersectionObserver | undefined;
+    const observeHeader = () => {
+      observer?.disconnect();
+      const top = topbar && getComputedStyle(topbar).position === "sticky" ? Math.ceil(topbar.getBoundingClientRect().height) : 0;
+      workspace.style.setProperty("--workspace-topbar-height", `${top}px`);
+      setMiniHeaderVisible(header.getBoundingClientRect().bottom <= top);
+      observer = new IntersectionObserver(([entry]) => {
+        setMiniHeaderVisible(!entry.isIntersecting && entry.boundingClientRect.bottom <= top);
+      }, { rootMargin: `-${top}px 0px 0px` });
+      observer.observe(header);
+    };
+    observeHeader();
+    const resize = new ResizeObserver(observeHeader);
+    if (topbar) resize.observe(topbar);
+    window.addEventListener("resize", observeHeader);
+    return () => { observer?.disconnect(); resize.disconnect(); window.removeEventListener("resize", observeHeader); };
+  }, [activeIdentity, hasWorkspace]);
   const refreshSummary = useCallback(async () => {
     try { const value = await request<WorkspaceEntity>(path); if (active.current === activeIdentity) { setData(value); setDataIdentity(activeIdentity); setError(""); } }
     catch (error) { if (active.current === activeIdentity) setError(errorMessage(error)); }
@@ -97,6 +122,10 @@ export function EntityWorkspace({ level, id, role }: { level: WorkspaceLevel; id
   const submitted = useCallback((outcomes: SubmissionOutcome[]) => {
     if (outcomes.some(item => item.status === "submitted")) { setEditorRevision(value => value + 1); void refreshSummary(); }
     // Failed items retain their original inventory hashes until explicit refresh.
+  }, [refreshSummary]);
+  const approved = useCallback(async () => {
+    setEditorRevision(value => value + 1);
+    await refreshSummary();
   }, [refreshSummary]);
   const sourceVersion = location.params.get("version"), sourceDraft = location.params.get("draft_at"), webPage = location.params.get("web_page");
   useEffect(() => {
@@ -194,8 +223,28 @@ export function EntityWorkspace({ level, id, role }: { level: WorkspaceLevel; id
   const navLocked = primaryDirty || primaryBusy || editing || suggestionEditing || headerBusy;
   const members = level === "project_group" ? [...data.phases].sort(comparePhaseMembers) : data.phases;
   const visibleMembers = showAllMembers ? members : members.slice(0, 8);
-  return <div className="unified-workspace" ref={root}>
-    <header className="workspace-heading">
+  const projectCode = level === "project" || level === "unit_type" ? data.selected_phase : null;
+  const entityName = workspaceName(data.entity.name);
+  const miniName = level === "unit_type" && selected ? workspaceName(selected.name) : entityName;
+  const title = projectCode ? <ProjectTitle code={projectCode} name={entityName} /> : entityName;
+  const miniTitle = projectCode ? formatProjectTitle(projectCode, miniName) : miniName;
+  function phasePicker(compact: boolean) {
+    if (level !== "project" || !data || data.phases.length <= 1) return null;
+    return <label className="content-input workspace-phase-picker">
+      <span className={compact ? "visually-hidden" : undefined}>สลับเฟสในกลุ่มเดียวกัน</span>
+      <select disabled={primaryBusy || suggestionEditing || headerBusy} value={data.selected_phase ?? ""}
+        onChange={event => location.navigate({ phase: event.target.value, field: null, item: null, faq: null, cluster: null, unit_type: null })}>
+        {data.phases.map(item => <option key={item.rem_project_id} value={item.rem_project_id}>{formatProjectTitle(item.rem_project_id, workspaceName(item.name))}</option>)}
+      </select>
+    </label>;
+  }
+  return <div className="unified-workspace entity-workspace" ref={root}>
+    <SavedContentSubmission key={`${activeIdentity}:${data.selected_phase ?? ""}`}
+      scope={{ level, id, phase: level === "project" || level === "unit_type" ? data.selected_phase : null }} revision={inventoryRevision}
+      disabled={primaryDirty || primaryBusy || editing || suggestionEditing} onBusyChange={setHeaderBusy} onChanged={submitted} onApproved={approved}
+      onExposureChanged={() => { setEditorRevision(value => value + 1); onWorkflowChanged(); }}
+      renderHeaders={(actions, compactActions, details) => <>
+    <header className="workspace-heading" ref={mainHeader}>
       <div className="workspace-heading-main">
         <div className="workspace-breadcrumbs">
           <WorkspaceBack fallback="/website" label={text.website} />
@@ -206,11 +255,7 @@ export function EntityWorkspace({ level, id, role }: { level: WorkspaceLevel; id
             </>
           )}
         </div>
-        <h1>
-          {(level === "project" || level === "unit_type") && data.selected_phase
-            ? <ProjectTitle code={data.selected_phase} name={workspaceName(data.entity.name)} />
-            : workspaceName(data.entity.name)}
-        </h1>
+        <h1 id="registry-title" tabIndex={-1}>{title}</h1>
         <div className="workspace-meta-strip">
           <span className="km-status-badge">{hubMeta.badge}</span>
           {tabs.includes("overview") && (
@@ -224,12 +269,18 @@ export function EntityWorkspace({ level, id, role }: { level: WorkspaceLevel; id
         </div>
       </div>
       <div className="workspace-heading-controls">
-        {level === "project" && data.phases.length > 1 && <label className="content-input workspace-phase-picker">สลับเฟสในกลุ่มเดียวกัน<select disabled={primaryBusy || suggestionEditing || headerBusy} value={data.selected_phase ?? ""} onChange={event => location.navigate({ phase: event.target.value, field: null, item: null, faq: null, cluster: null, unit_type: null })}>{data.phases.map(item => <option key={item.rem_project_id} value={item.rem_project_id}>{formatProjectTitle(item.rem_project_id, workspaceName(item.name))}</option>)}</select></label>}
-        <SavedContentSubmission scope={{ level, id, phase: level === "project" || level === "unit_type" ? data.selected_phase : null }} revision={inventoryRevision}
-          disabled={primaryDirty || primaryBusy || editing || suggestionEditing} onBusyChange={setHeaderBusy} onChanged={submitted}
-          onExposureChanged={() => { setEditorRevision(value => value + 1); onWorkflowChanged(); }} />
+        {phasePicker(false)}
+        {actions}
       </div>
+      {details}
     </header>
+    <div className="workspace-mini-anchor" hidden={!hasWorkspace || !miniHeaderVisible}>
+      <div className="workspace-mini-header" role="region" aria-label="การทำงานของหน้านี้">
+        <div className="workspace-mini-identity"><strong title={miniTitle}>{projectCode ? <ProjectTitle code={projectCode} name={miniName} /> : miniName}</strong><span className="km-status-badge">{hubMeta.badge}</span></div>
+        <div className="workspace-mini-actions">{phasePicker(true)}{compactActions}</div>
+      </div>
+    </div>
+    </>} />
     {publicProject && <ContentBuNotices key={publicProject} project={publicProject} quiet />}
     {error && <p className="notice error" role="alert">{error}</p>}
     {level === "project" && data.entity.grouping?.group_ref ? (

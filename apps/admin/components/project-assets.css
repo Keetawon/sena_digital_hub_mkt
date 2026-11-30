@@ -60,6 +60,21 @@
 .brand-logo-slot-actions .field-help { margin-bottom: 0; }
 .brand-logo-batch-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; padding: 14px; background: var(--surface-soft); border-radius: 8px; }
 .brand-logo-batch-toolbar > span { flex: 1 1 240px; font-size: var(--text-small); }
+.panel.brand-assets:has(.brand-logo-batch-toolbar.is-sticky) { overflow: clip; }
+.brand-logo-batch-toolbar.is-sticky {
+  position: sticky;
+  inset-block-end: calc(80px + env(safe-area-inset-bottom));
+  z-index: 4;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  margin: 12px auto 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  box-shadow: 0 -4px 14px var(--shadow-sticky);
+}
+.main-shell:has(.brand-save-bar) .brand-logo-batch-toolbar.is-sticky { inset-block-end: calc(9rem + env(safe-area-inset-bottom)); }
+.brand-logo-batch-toolbar.is-sticky > .button { min-block-size: 44px; white-space: normal; }
 .brand-logo-select { display: flex; align-items: center; gap: 10px; padding: 12px 14px; min-height: 44px; overflow-wrap: anywhere; }
 .brand-logo-select input { flex-shrink: 0; width: 20px; height: 20px; accent-color: var(--primary-action); }
 .brand-favicon-preview { min-height: 148px; display: flex; align-items: center; justify-content: center; gap: 32px; background: var(--surface); }

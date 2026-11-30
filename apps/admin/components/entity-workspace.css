@@ -1,0 +1,58 @@
+.main-shell:has(> #main-content .entity-workspace) > .topbar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 12;
+}
+
+.entity-workspace { --workspace-topbar-height: 0px; }
+.workspace-heading-controls { align-items: end; }
+.workspace-workflow-feedback { flex: 1 0 100%; min-inline-size: 0; }
+.workspace-workflow-feedback:empty { display: none; }
+
+/* The anchor has no layout height, so visibility never moves the observed header. */
+.workspace-mini-anchor {
+  position: sticky;
+  inset-block-start: var(--workspace-topbar-height);
+  block-size: 0;
+  z-index: 6;
+}
+.workspace-mini-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 8px 12px;
+  max-block-size: min(40dvh, max(90px, calc(100dvh - var(--workspace-topbar-height) - 11rem)));
+  overflow-y: auto;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: 0 0 10px 10px;
+  box-shadow: 0 4px 12px var(--shadow-sticky);
+}
+.workspace-mini-identity {
+  display: flex;
+  flex: 1 1 14rem;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+}
+.workspace-mini-identity > strong { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-mini-identity > .km-status-badge { flex: none; }
+.workspace-mini-actions, .workflow-batch-warnings { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.workspace-mini-actions:empty, .workflow-batch-warnings:empty { display: none; }
+.workspace-mini-actions { min-inline-size: 0; }
+.workspace-mini-actions .workspace-phase-picker { min-inline-size: 0; inline-size: min(13rem, 100%); margin: 0; }
+.workspace-mini-actions .button, .workspace-mini-actions .workspace-phase-picker select {
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  padding: 6px 10px;
+  font-size: var(--text-small);
+  line-height: 1.4;
+}
+.workspace-mini-actions .button { white-space: normal; }
+.workflow-batch-warnings { margin-block-start: 6px; }
+
+@media (max-height: 500px) {
+  .main-shell:has(> #main-content .entity-workspace) > .topbar { position: static; }
+}

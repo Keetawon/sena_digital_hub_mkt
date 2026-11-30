@@ -225,12 +225,13 @@ class Authentication:
         include_scope = request.url.path == "/v1/me" and request.method == "GET"
         async with request.app.state.pool.acquire() as connection:
             async with connection.transaction():
-                await connection.execute("SET LOCAL ROLE hub_app")
-                row = await connection.fetchrow(
-                    "WITH ctx AS MATERIALIZED (SELECT set_config('app.actor_id', $1, true)), "
-                    "acc AS MATERIALIZED (SELECT hub.account_identity($2, $3, $4) AS account FROM ctx) "
-                    "SELECT acc.account, CASE WHEN $5::boolean THEN hub.content_scope_identity() END AS scope FROM acc",
+                await connection.execute(
+                    "SELECT set_config('role', 'hub_app', true), set_config('app.actor_id', $1, true)",
                     claims["sub"],
+                )
+                row = await connection.fetchrow(
+                    "WITH acc AS MATERIALIZED (SELECT hub.account_identity($1, $2, $3) AS account) "
+                    "SELECT acc.account, CASE WHEN $4::boolean THEN hub.content_scope_identity() END AS scope FROM acc",
                     claims["email"],
                     str(metadata.get("provider", "email")),
                     str(display.get("full_name", "")),

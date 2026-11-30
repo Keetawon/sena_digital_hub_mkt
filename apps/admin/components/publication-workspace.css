@@ -1,0 +1,29 @@
+.publication-workspace.has-publication-dock {
+  --publication-dock-bottom: calc(80px + env(safe-area-inset-bottom));
+  padding-block-end: var(--publication-dock-bottom);
+}
+
+.publication-workspace.has-publication-dock :is(.publication-targets > li, .publication-reviewed-page, .workflow-reason textarea) {
+  scroll-margin-block-end: calc(var(--publication-dock-bottom) + 8rem);
+}
+
+.publication-action-dock {
+  position: sticky;
+  inset-block-end: var(--publication-dock-bottom);
+  z-index: 4;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  margin-inline: auto;
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 -4px 14px var(--shadow-sticky);
+}
+
+.publication-action-dock .workflow-actions { justify-content: center; gap: 6px 8px; margin-block-start: 0; }
+.publication-action-dock .workflow-actions + .workflow-actions { margin-block-start: 8px; }
+.publication-action-dock .publication-selection { align-items: center; }
+.publication-action-dock .publication-selection input { margin-block-start: 0; }
+.publication-action-dock .button { max-inline-size: 100%; white-space: normal; }

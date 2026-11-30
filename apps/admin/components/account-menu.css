@@ -298,6 +298,13 @@
   overflow: auto;
 }
 
+/* Profile / permissions / security dialogs stay instant like the rest of the Hub shell. */
+.account-dialog,
+.account-dialog * {
+  animation: none !important;
+  transition: none !important;
+}
+
 .account-dialog::backdrop {
   background: var(--scrim);
 }

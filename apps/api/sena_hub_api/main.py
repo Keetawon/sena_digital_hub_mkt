@@ -252,9 +252,12 @@ async def database(request: Request, actor: Actor, *, audit_only: bool = False):
         raise failure(403, "unmapped_permission", "ไม่รองรับสิทธิ์สำหรับคำขอนี้")
     async with request.app.state.pool.acquire() as connection:
         async with connection.transaction():
-            await connection.execute("SET LOCAL ROLE hub_app")
-            await connection.execute("SELECT set_config('app.actor_id', $1, true), "
-                                     "set_config('app.agency_code', $2, true)", str(actor.id), actor.agency_code or "")
+            await connection.execute(
+                "SELECT set_config('role', 'hub_app', true), "
+                "set_config('app.actor_id', $1, true), "
+                "set_config('app.agency_code', $2, true)",
+                str(actor.id), actor.agency_code or "",
+            )
             yield connection
 
 

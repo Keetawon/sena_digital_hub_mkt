@@ -63,6 +63,8 @@ export const workflowText = {
   "PUBLISHED": "บนเว็บ",
   "RETURNED": "ถูกส่งกลับ",
   "submit_all": "ส่งอนุมัติทั้งหมดที่แก้",
+  "approve_all": "อนุมัติทั้งหมดที่รออนุมัติ",
+  "approve_results": "ผลการอนุมัติแต่ละรายการ",
   "submit": "ส่งอนุมัติ",
   "approve": "อนุมัติ",
   "publish": "เผยแพร่ขึ้นเว็บ",
@@ -91,6 +93,7 @@ export type WorkflowSubmissionSnapshot = WorkflowTarget & {
   source_tab: string; source_tabs: string[]; expected_hash: string; state: string;
   source_revision: number | null; source_updated_at: string | null;
   can_edit: boolean; can_submit: boolean;
+  can_approve?: boolean; approval_requires_reason?: boolean; self_approval?: boolean;
 };
 export type WorkflowSnapshot = WorkflowSubmissionSnapshot & {
   version_id: string | null; version_no: number | null; approved_by: string | null; approved_at: string | null;
@@ -148,7 +151,8 @@ export function workflowSubmissionAllowed(caps: CapabilityProjection, item: Work
   return item.kind !== "promotion" && /^[a-f0-9]{64}$/.test(item.expected_hash) && item.can_edit === true && item.can_submit === true
     && tabs.every(tab => can(caps, tab, "edit"));
 }
-export function workflowAllowed(caps: CapabilityProjection, item: WorkflowSnapshot | null, action: WorkflowAction) {
+type WorkflowActionSnapshot = WorkflowSubmissionSnapshot & Partial<Pick<WorkflowSnapshot, "can_return" | "can_withdraw" | "can_save_approve">>;
+export function workflowAllowed(caps: CapabilityProjection, item: WorkflowActionSnapshot | null, action: WorkflowAction) {
   if (!item || item.kind === "promotion" || !/^[a-f0-9]{64}$/.test(item.expected_hash)) return false;
   const tabs = item.source_tabs.length ? item.source_tabs : [item.source_tab];
   if (!tabs.every(tab => can(caps, tab))) return false;
@@ -160,15 +164,15 @@ export function workflowAllowed(caps: CapabilityProjection, item: WorkflowSnapsh
   if (action === "save_approve") return edit && approve && item.can_save_approve === true;
   return item.kind === "faq" && item.can_withdraw === true && (item.state.toUpperCase() === "DRAFT" ? edit : approve);
 }
-export function workflowRequiresReason(item: WorkflowSnapshot, action: WorkflowAction) {
+export function workflowRequiresReason(item: WorkflowSubmissionSnapshot, action: WorkflowAction) {
   return action === "return" || action === "withdraw" || action === "save_approve" || action === "approve" && item.approval_requires_reason !== false;
 }
-export function workflowMatchesSource(item: WorkflowSnapshot | null, stamp: WorkflowSourceStamp | undefined) {
+export function workflowMatchesSource(item: Pick<WorkflowSubmissionSnapshot, "source_revision" | "source_updated_at"> | null, stamp: WorkflowSourceStamp | undefined) {
   if (!item || !stamp || stamp.revision === undefined && stamp.updated_at === undefined) return false;
   return (stamp.revision === undefined || stamp.revision === item.source_revision)
     && (stamp.updated_at === undefined || stamp.updated_at === item.source_updated_at);
 }
-export function workflowCommand(item: WorkflowSnapshot, action: WorkflowAction, input: WorkflowInput = {}) {
+export function workflowCommand(item: WorkflowSubmissionSnapshot, action: WorkflowAction, input: WorkflowInput = {}) {
   const reason = input.reason?.trim();
   if (workflowRequiresReason(item, action) && !reason) throw Object.assign(new Error("reason_required"), { code: "reason_required" });
   if (action === "save_approve" && !input.changes) throw Object.assign(new Error("draft_required"), { code: "draft_required" });

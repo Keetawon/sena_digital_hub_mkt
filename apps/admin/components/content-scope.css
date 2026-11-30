@@ -38,5 +38,10 @@
 .content-scope dl > div { display: grid; grid-template-columns: minmax(8rem,1fr) minmax(0,2fr); gap: .5rem; }
 .content-scope dd { margin: 0; }
 .scope-management > details + details { border-block-start: 1px solid var(--line-strong); margin-block-start: 1rem; padding-block-start: .5rem; }
+/* One explanation of the base-permission rule at the top; ungranted levels are tagged, not re-explained. */
+.scope-callout { margin: 0 0 .75rem; padding: .6rem .85rem; border-inline-start: 3px solid var(--action); border-radius: .35rem; background: var(--surface-warm); color: var(--ink); }
+.scope-notice { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin-block: .5rem; padding: .6rem .85rem; border-radius: .35rem; background: var(--surface-warm); color: var(--ink); }
+.scope-notice > p { margin: 0; }
+.scope-levels > div[data-ungranted] { border: 1px dashed var(--line-strong); background: var(--surface); }
 @media (max-width: 600px) { .content-scope { padding: .75rem; } .scope-levels, .scope-diff { grid-template-columns: 1fr; } .scope-actions { align-items: stretch; } .scope-actions > button { flex: 1 1 100%; } .content-scope dl > div { grid-template-columns: 1fr; gap: 0; } }
 @media (prefers-reduced-motion: reduce) { .content-scope *, .content-scope *::before, .content-scope *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
