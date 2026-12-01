@@ -417,7 +417,7 @@ function InviteForm({ catalog, agencies, loginUrl, onClose, onExists, onCreated,
     catch(e){setError(e as AccountApiError);}finally{setBusy(false);}
   }
   function reset(){setCreated(null);setError(null);setRole("viewer");setAgency("");setCompany("SENA");setFormKey(value=>value+1);}
-  const share=created?`คุณ ${created.email} ได้รับเชิญให้ใช้งาน SENA Hub ในฐานะ ${created.template}\nเข้าสู่ระบบด้วยอีเมลนี้ที่ ${loginUrl}\nคำเชิญหมดอายุใน 14 วัน หลังเข้าสู่ระบบโปรดกรอกข้อมูลและยืนยันอีเมลเพื่อเริ่มใช้งาน`:"";
+  const share=created?`คุณ ${created.email} ได้รับเชิญให้ใช้งาน SENA Hub ในฐานะ ${created.template}\nเปิด ${loginUrl} ด้วยอีเมลนี้:\n- หากใช้บัญชี Google ให้กด "เข้าสู่ระบบด้วย Google"\n- หากใช้อีเมลอื่น ให้กด "สมัครด้วยอีเมล" ด้านล่างหน้าเข้าสู่ระบบเพื่อรับรหัสยืนยัน 6 หลัก (หรือเข้าสู่ระบบหากมีบัญชีอยู่แล้ว)\nคำเชิญหมดอายุใน 14 วัน หลังเข้าสู่ระบบโปรดกรอกข้อมูลเพื่อเริ่มใช้งาน`:"";
   const footer = created ? <>
     <button type="button" className="button secondary" onClick={reset}>เชิญอีกคน</button>
     <button type="button" className="button primary" onClick={onDone}>เสร็จสิ้น</button>

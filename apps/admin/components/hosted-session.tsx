@@ -99,7 +99,9 @@ export function HostedLogin({ next }: { next: string }) {
       {error && <p role="alert" className="auth-feedback" data-error="true">{error}</p>}
       <button type="submit" className="button primary auth-submit" disabled={pending}>{pending ? "กำลังเข้าสู่ระบบ…" : "เข้าสู่ระบบ"}{!pending && <AuthArrow />}</button>
     </form>
-    {config.password && <p className="auth-switch">ยังไม่มีบัญชี? <a className="auth-link" href="/signup">สมัครด้วยอีเมล</a></p>}
+    {config.password
+      ? <p className="auth-switch">ยังไม่มีบัญชี? <a className="auth-link" href="/signup">สมัครด้วยอีเมล</a></p>
+      : config.google && <p className="auth-switch">ผู้ใช้ใหม่เข้าสู่ระบบด้วยปุ่ม Google ด้านบน ส่วนช่องอีเมลใช้สำหรับบัญชีที่มีรหัสผ่านอยู่แล้ว</p>}
     <AuthApprovalNote />
   </> : <p className="auth-feedback">หน้านี้เปิดเมื่อกำหนดการเข้าสู่ระบบแล้ว</p>}</AuthLayout>;
 }
