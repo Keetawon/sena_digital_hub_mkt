@@ -247,6 +247,11 @@ class PublishPromotion(Input):
     change_reason: Reason
 
 
+class PromotionBanner(Input):
+    expected_revision: Revision
+    asset_id: UUID | None
+
+
 class ReleaseMember(Input):
     entity_type: Literal["brand", "project", "promotion"]
     entity_id: UUID
@@ -359,6 +364,12 @@ def register_promotion_routes(app, admin, writer, publisher, consumer, database,
     @app.patch(prefix + "/promotions/{promotion_id}")
     async def promotion_update(promotion_id: UUID, body: PatchPromotion, request: Request, actor: Actor = Depends(writer)):
         return await command(request, actor, "update", promotion_id, body)
+
+    @app.put(prefix + "/promotions/{promotion_id}/banner")
+    async def promotion_banner(promotion_id: UUID, body: PromotionBanner, request: Request, actor: Actor = Depends(writer)):
+        query(request)
+        return await rpc(request, actor, "SELECT hub.set_promotion_draft_banner($1,$2,$3)::text",
+                         promotion_id, body.expected_revision, body.asset_id, mutation=True)
 
     @app.post(prefix + "/promotions/{promotion_id}/review")
     async def promotion_review(promotion_id: UUID, body: ReviewPromotion, request: Request, actor: Actor = Depends(publisher)):

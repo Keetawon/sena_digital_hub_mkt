@@ -175,6 +175,7 @@ CONTENT_RULES = {
     ('GET', '/v1/admin/promotions/{promotion_id}'): ('promotions', 'view'),
     ('POST', '/v1/admin/promotions'): ('promotions', 'edit'),
     ('PATCH', '/v1/admin/promotions/{promotion_id}'): ('promotions', 'edit'),
+    ('PUT', '/v1/admin/promotions/{promotion_id}/banner'): ('promotions', 'edit'),
     ('POST', '/v1/admin/promotions/{promotion_id}/review'): ('promotions', 'approve'),
     ('POST', '/v1/admin/promotions/{promotion_id}/publish'): ('knowledge', 'knowledge.publish_web'),
     ('POST', '/v1/admin/promotions/{promotion_id}/withdraw'): ('knowledge', 'knowledge.publish_web'),

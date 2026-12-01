@@ -222,7 +222,11 @@ class Authentication:
     async def load_account(self, request: Request, claims: dict) -> dict:
         metadata = claims.get("app_metadata") if isinstance(claims.get("app_metadata"), dict) else {}
         display = claims.get("user_metadata") if isinstance(claims.get("user_metadata"), dict) else {}
-        include_scope = request.url.path == "/v1/me" and request.method == "GET"
+        # Every authenticated request resolves the caller's live authority fingerprint
+        # in the same transaction that loads the account (one statement, no extra
+        # round trip). GET /v1/me returns it; every other response carries it as
+        # X-Hub-Authority-Key / X-Hub-Authority-Expires so the admin proxy can
+        # validate a private delivery without two extra /v1/me round-trips.
         async with request.app.state.pool.acquire() as connection:
             async with connection.transaction():
                 await connection.execute(
@@ -231,12 +235,14 @@ class Authentication:
                 )
                 row = await connection.fetchrow(
                     "WITH acc AS MATERIALIZED (SELECT hub.account_identity($1, $2, $3) AS account) "
-                    "SELECT acc.account, CASE WHEN $4::boolean THEN hub.content_scope_identity() END AS scope FROM acc",
+                    "SELECT acc.account, hub.content_scope_identity() AS scope FROM acc",
                     claims["email"],
                     str(metadata.get("provider", "email")),
                     str(display.get("full_name", "")),
-                    include_scope,
                 )
-        if include_scope:
-            request.state.content_scope = row["scope"]
+        request.scope["hub_authority"] = {
+            "key": row["scope"].get("fingerprint") if isinstance(row["scope"], dict) else None,
+            "expires_at": row["scope"].get("expires_at") if isinstance(row["scope"], dict) else None,
+        }
+        request.state.content_scope = row["scope"]
         return row["account"]

@@ -1,6 +1,7 @@
 "use client";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { uploadFileError, type UploadContext } from "../lib/upload-context";
+import { appendMediaFiles, MediaUploadField } from "./media-upload-field";
 import { request } from "./hub-request";
 import { BilingualInput, ContentLabel, errorMessage, type ContentField, type Locales } from "./content-common";
 import { Preview, RightsBadge, uploadAsset } from "./project-assets";
@@ -18,25 +19,25 @@ export function FacilityPhotos({ projectId, code, media, fields, canEdit, onChan
   const [uploadFiles, setUploadFiles] = useState<File[]>([]);
   const [uploadCaption, setUploadCaption] = useState("");
   const [waiting, setWaiting] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
+
   const dirty = Boolean(editing) || Boolean(ordering) || uploadFiles.length > 0;
   useEffect(() => { onEditingChange(dirty || busy); return () => onEditingChange(false); }, [dirty, busy, onEditingChange]);
   async function act(action: () => Promise<unknown>, success: string) {
     if (!canEdit || busy) return;setBusy(true);setError("");setNotice("");
     try { await action();await onChanged();setEditing(null);setOrdering(null);setNotice(success); } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
   }
+  const ctx: UploadContext = {
+    v: 1,
+    kind: "media_target",
+    project_ref: projectId,
+    target_type: "facility",
+    target_key: code,
+    category: "facility",
+    usage: "gallery",
+  };
   async function uploadInline(event: FormEvent) {
     event.preventDefault();
     if (!canEdit || busy || !uploadFiles.length) return;
-    const ctx: UploadContext = {
-      v: 1,
-      kind: "media_target",
-      project_ref: projectId,
-      target_type: "facility",
-      target_key: code,
-      category: "facility",
-      usage: "gallery",
-    };
     const invalid = uploadFiles.find(file => uploadFileError(file, ctx));
     if (invalid) {
       setError(`${invalid.name}: ${uploadFileError(invalid, ctx)}`);
@@ -46,6 +47,7 @@ export function FacilityPhotos({ projectId, code, media, fields, canEdit, onChan
     setError("");
     setNotice("");
     const mediaBase = `v1/admin/projects/${encodeURIComponent(projectId)}/media`;
+    let completed = 0;
     try {
       for (let i = 0; i < uploadFiles.length; i++) {
         const file = uploadFiles[i];
@@ -74,15 +76,15 @@ export function FacilityPhotos({ projectId, code, media, fields, canEdit, onChan
             asset_id: asset.id,
           },
         });
+        completed++;
+        setUploadFiles(uploadFiles.slice(completed));
       }
-      const count = uploadFiles.length;
-      setUploadFiles([]);
       setUploadCaption("");
-      if (fileRef.current) fileRef.current.value = "";
       await onChanged();
-      setNotice(`อัปโหลดและผูกภาพส่วนกลางสำเร็จ ${count} ภาพ`);
+      setNotice(`อัปโหลดและผูกภาพส่วนกลางสำเร็จ ${completed} ภาพ`);
     } catch (e) {
       setError(errorMessage(e));
+      if (completed > 0 && completed < uploadFiles.length) await onChanged().catch(() => undefined);
     } finally {
       setBusy(false);
       setWaiting(false);
@@ -95,12 +97,11 @@ export function FacilityPhotos({ projectId, code, media, fields, canEdit, onChan
     {canEdit && !editing && !ordering && (
       <form className="km-slot-card" onSubmit={uploadInline}>
         <h4>อัปโหลดรูปส่วนกลางนี้โดยตรง</h4>
-        {waiting && <p role="status">รอคิวอัปโหลดสักครู่…</p>}
         <div className="content-two-columns">
-          <label className="content-input">
-            เลือกรูปภาพส่วนกลาง (PNG, JPEG, WebP)
-            <input ref={fileRef} type="file" multiple accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={e => { setUploadFiles(Array.from(e.target.files ?? [])); setError(""); }} />
-          </label>
+          <MediaUploadField mode="multiple" label="เลือกรูปภาพส่วนกลาง" context={ctx}
+            files={uploadFiles} busy={busy} waiting={waiting} error={error}
+            onFiles={next => { setUploadFiles(previous => appendMediaFiles(previous, next)); setError(""); }}
+            onRemoveFile={index => setUploadFiles(previous => previous.filter((_, i) => i !== index))} />
           <label className="content-input">
             คำบรรยายภาพส่วนกลาง (ไทย · ถ้ามี)
             <input maxLength={500} placeholder="เช่น สระว่ายน้ำระบบเกลือยาว 25 เมตร" value={uploadCaption} disabled={busy} onChange={e => setUploadCaption(e.target.value)} />
@@ -108,7 +109,7 @@ export function FacilityPhotos({ projectId, code, media, fields, canEdit, onChan
         </div>
         {uploadFiles.length > 0 && (
           <div className="content-actions">
-            <button type="button" className="button secondary" disabled={busy} onClick={() => { setUploadFiles([]); if (fileRef.current) fileRef.current.value = ""; }}>
+            <button type="button" className="button secondary" disabled={busy} onClick={() => setUploadFiles([])}>
               ล้างไฟล์ที่เลือก
             </button>
             <button type="submit" className="button primary" disabled={busy}>
@@ -118,9 +119,9 @@ export function FacilityPhotos({ projectId, code, media, fields, canEdit, onChan
         )}
       </form>
     )}
-    {!dirty && !busy && <>{canEdit && <a className="button secondary" href={`/media?project=${encodeURIComponent(projectId)}&tab=upload&target_type=facility&target_key=${encodeURIComponent(code)}&category=facility&tags=${encodeURIComponent(code)}`}>เพิ่มภาพส่วนกลาง</a>}
+    {!dirty && !busy && <>{canEdit && <a className="button text-button" href={`/media?project=${encodeURIComponent(projectId)}&tab=upload&target_type=facility&target_key=${encodeURIComponent(code)}&category=facility&tags=${encodeURIComponent(code)}`}>จัดการภาพในคลังสื่อ</a>}
     <a className="button text-button" href={`/media?project=${encodeURIComponent(projectId)}&tab=checklist`}>ดูเช็กลิสต์ภาพ</a></>}
-    {error && <p className="notice error" role="alert">{error} ข้อความที่กรอกยังอยู่</p>}{notice && <p role="status">{notice}</p>}
+    {error && (!canEdit || editing || ordering) && <p className="notice error" role="alert">{error} ข้อความที่กรอกยังอยู่</p>}{notice && <p role="status">{notice}</p>}
     <div className="c4-photo-grid">{links.map(link => { const asset = media.assets.find(a => a.id === link.asset_id);return asset && <article className="content-card" key={link.id}><Preview asset={asset} alt={asset.alt_text?.th || "ภาพส่วนกลาง"} /><p>{link.is_primary ? "ภาพปก" : "ภาพประกอบ"} · ลำดับ {link.sort}</p><RightsBadge status={asset.rights_status} />
       <p>{asset.caption?.th || "ยังไม่มีคำบรรยาย"}</p>{asset.caption?.en && <p lang="en">{asset.caption.en}</p>}
       {canEdit && <div className="content-actions"><button type="button" className="button secondary" disabled={busy || dirty || link.is_primary} onClick={() => void act(() => request(`v1/admin/projects/${projectId}/amenities/facilities/${code}/cover`, "POST", { link_id: link.id, expected_revision: link.revision, previous_cover_id: cover?.id ?? null, previous_revision: cover?.revision ?? 0 }), "เปลี่ยนภาพปกแล้ว")}>ตั้งเป็นภาพปก</button>

@@ -4,7 +4,7 @@ import { getHostedIdentity } from "@/lib/hosted-session";
 import { HubApiUnavailable, unavailableMessage, readHubAccount } from "@/lib/hub-account";
 import { h1AllowsApi, h1Unavailable, hostedConfig, isHostedMode } from "@/lib/hosted-config";
 import { contentAllowsApi, contentAllowsQuery } from "@/lib/content-routes";
-import { capabilityKey, contentScopeExpired } from "@/lib/hub-permissions";
+import { capabilityKey, contentScopeExpired, type HubAccount } from "@/lib/hub-permissions";
 import { contentScopeText } from "@/lib/content-scope-text";
 import { parseUploadContext, uploadFileLimit } from "@/lib/upload-context";
 import { uploadText } from "@/lib/upload-text";
@@ -64,7 +64,9 @@ async function proxyRequest(request: NextRequest, context: { params: Promise<{ p
   const assistantWrite = method === "POST" && new RegExp(`^v1/admin/assistant/(?:runs(?:/${financeId}/cancel)?|proposals(?:/(?:suggest|${financeId}/confirm))?)$`).test(path);
   const assistantRun = assistantWrite && path === "v1/admin/assistant/runs";
   const contentRead = method === "GET" && new RegExp(`^v1/admin/(?:promotions(?:/${financeId})?|releases(?:/(?:candidates|${financeId}))?)$`).test(path);
-  const promotionDraft = method === "POST" && path === "v1/admin/promotions" || method === "PATCH" && new RegExp(`^v1/admin/promotions/${financeId}$`).test(path);
+  const promotionDraft = method === "POST" && path === "v1/admin/promotions"
+    || method === "PATCH" && new RegExp(`^v1/admin/promotions/${financeId}$`).test(path)
+    || method === "PUT" && new RegExp(`^v1/admin/promotions/${financeId}/banner$`).test(path);
   const contentPublish = method === "POST" && new RegExp(`^v1/admin/(?:promotions/${financeId}/(?:review|publish|withdraw)|releases/(?:publish|${financeId}/rollback))$`).test(path);
   const operationsRead = method === "GET" && new RegExp(`^v1/admin/ads/(?:actuals(?:/${financeId})?|(?:document-tracking|findings)(?:/[a-f0-9]{64})?)$`).test(path);
   const operationsWrite = method === "POST" && /^v1\/admin\/ads\/(?:document-tracking\/[a-f0-9]{64}\/follow-ups|findings\/[a-f0-9]{64}\/workflow)$/.test(path);
@@ -173,6 +175,24 @@ async function proxyRequest(request: NextRequest, context: { params: Promise<{ p
     if (authorityKey !== null && authorityKey !== key) throw new ContentAuthorityChanged(403);
     return key;
   }
+  // FastAPI resolves the caller's live scope/authority fingerprint inside the same
+  // load_account transaction that served the request and returns it as
+  // X-Hub-Authority-Key / X-Hub-Authority-Expires. An ordinary private GET delivery is
+  // validated against that fingerprint (and its deadline at delivery time) instead of
+  // two extra /v1/me round-trips. Streaming assistant frames, uploads, writes and any
+  // response without the fingerprint keep the live /v1/me reader; 401 still invalidates.
+  const servedAuthority = privateContent && method === "GET" && !assistantRun;
+  function servedFingerprint(upstream: Response) {
+    const key = upstream.headers.get("X-Hub-Authority-Key");
+    return key && /^[0-9a-f]{64}$/.test(key) ? key : null;
+  }
+  function servedAuthorityValid(upstream: Response) {
+    const key = servedFingerprint(upstream);
+    if (!key) return false;
+    const expiresAt = upstream.headers.get("X-Hub-Authority-Expires");
+    if (expiresAt && contentScopeExpired({ content_scope: { fingerprint: key, expires_at: expiresAt } } as unknown as HubAccount, Date.now())) throw new ContentAuthorityChanged(403);
+    return true;
+  }
   if (method !== "GET") {
     const avatarTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
     const limit = upload || avatarUpload ? uploadLimit : assistantWrite ? 20_000 : 100_000;
@@ -240,7 +260,7 @@ async function proxyRequest(request: NextRequest, context: { params: Promise<{ p
   if (assistantRun) request.signal.addEventListener("abort", cancelStream, { once: true });
   const releaseStream = () => { if (streamTimer) clearTimeout(streamTimer); request.signal.removeEventListener("abort", cancelStream); };
   try {
-    if (privateContent) authorityKey = await currentContentAuthority();
+    if (privateContent && !servedAuthority) authorityKey = await currentContentAuthority();
     const apiTimeout = path === "v1/admin/content/translate-inline" ? 30_000 : path === "v1/me" ? 10_000 : 20_000;
     const upstream = await fetch(new URL(`${path}${request.nextUrl.search}`, `${base.origin}/`), {
       method, body, cache: "no-store", redirect: "error",
@@ -300,8 +320,14 @@ async function proxyRequest(request: NextRequest, context: { params: Promise<{ p
       return new NextResponse(stream, { status: upstream.status, headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "private, no-store, no-transform", "X-Accel-Buffering": "no", "X-Content-Type-Options": "nosniff" } });
     }
     releaseStream();
+    // A 2xx private GET that carries the serving fingerprint needs no live account read:
+    // its scope deadline is re-checked at delivery time. Everything else — errors,
+    // header-less responses, writes and streams — keeps a baseline read before the body
+    // and a second read after it, exactly as before.
+    const served = servedAuthority && upstream.ok && servedFingerprint(upstream) !== null;
+    if (privateContent && !served && authorityKey === null) authorityKey = await currentContentAuthority();
     const privateBody = privateContent ? await upstream.arrayBuffer() : null;
-    if (privateContent) await currentContentAuthority();
+    if (privateContent && (!served || !servedAuthorityValid(upstream))) await currentContentAuthority();
     if (upstream.ok && method === "GET" && /^v1\/admin\/web\/publications\/[0-9a-f-]{36}\/preview$/.test(path)) {
       if (!upstream.headers.get("Content-Type")?.startsWith("text/html")) return error("รูปแบบตัวอย่างไม่ถูกต้อง", 502);
       return new NextResponse(privateBody ?? upstream.body, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; img-src 'self'; sandbox; frame-ancestors 'self'" } });

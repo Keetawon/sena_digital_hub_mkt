@@ -20,6 +20,8 @@ _FIELDS = {
     'commercial_type': {'project_ref', 'ref', 'category', 'purpose'},
     'media_target': {'project_ref', 'target_type', 'target_key', 'category', 'usage'},
     'disclosure': {'project_ref', 'ref'},
+    'promotion': {'ref'},
+    'article': {'ref'},
     'knowledge': {'candidate_id'},
 }
 _PURPOSES = {
@@ -67,7 +69,7 @@ def parse_upload_context(values: Sequence[str]) -> dict:
         raise UploadAdmissionError('invalid_upload_context')
     for key in _FIELDS[kind]:
         item = value[key]
-        if item is None and (key == 'category' or kind == 'disclosure' and key == 'ref'):
+        if item is None and (key == 'category' or kind in {'disclosure', 'article'} and key == 'ref'):
             continue
         if not isinstance(item, str) or not 1 <= len(item) <= 200 or any(ord(char) < 32 or ord(char) > 126 for char in item):
             raise UploadAdmissionError('invalid_upload_context')
@@ -75,7 +77,7 @@ def parse_upload_context(values: Sequence[str]) -> dict:
         raise UploadAdmissionError('invalid_upload_context')
     if kind == 'media_target' and (value['target_type'] not in _TARGETS or value['usage'] not in _USAGES):
         raise UploadAdmissionError('invalid_upload_context')
-    uuid_key = 'candidate_id' if kind == 'knowledge' else 'ref' if kind == 'disclosure' else None
+    uuid_key = 'candidate_id' if kind == 'knowledge' else 'ref' if kind in {'disclosure', 'promotion', 'article'} else None
     if uuid_key and value[uuid_key] is not None:
         try:
             value[uuid_key] = str(UUID(value[uuid_key]))

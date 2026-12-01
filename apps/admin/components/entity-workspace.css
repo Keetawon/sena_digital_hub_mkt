@@ -56,3 +56,99 @@
 @media (max-height: 500px) {
   .main-shell:has(> #main-content .entity-workspace) > .topbar { position: static; }
 }
+
+.group-media {
+  display: grid;
+  gap: 1rem;
+}
+
+.group-media > .workspace-panel {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.group-media > .workspace-panel > .button {
+  justify-self: start;
+}
+
+.group-media h2,
+.group-media h3 {
+  margin-block: 0;
+}
+
+.group-media-grid,
+.group-media-uses {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.group-media-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+}
+
+.group-media-card {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.group-media-card.is-lead {
+  border: 2px solid var(--action);
+}
+
+.group-media-card .asset-preview {
+  border-radius: 0;
+  aspect-ratio: 16 / 10;
+}
+
+.group-media-card-body {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 0.5rem;
+  padding: 0.75rem;
+}
+
+.group-media-lead {
+  color: var(--success-strong);
+  background: var(--success-soft);
+}
+
+.group-media-uses > li {
+  display: grid;
+  justify-items: start;
+  gap: 0.125rem;
+}
+
+.group-media-uses .km-phase-badge {
+  white-space: normal;
+}
+
+.group-media .button {
+  min-block-size: 44px;
+  white-space: normal;
+}
+
+.group-media-counts {
+  display: grid;
+  gap: 0.25rem;
+  inline-size: 100%;
+  margin: 0;
+}
+
+.group-media-counts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.group-media-counts dd {
+  margin: 0;
+  font-weight: 650;
+}

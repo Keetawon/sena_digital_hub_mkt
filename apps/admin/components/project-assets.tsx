@@ -4,6 +4,7 @@ import { ActorName } from "./accounts";
 
 import { FormEvent, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type { LocalRole } from "@/lib/local-session";
+import { MediaUploadField } from "./media-upload-field";
 import { ContentWorkflow } from "./content-workflow";
 import { request } from "./hub-request";
 import { uploadContextHeader, uploadFileError, type UploadContext, type UploadEvidence } from "../lib/upload-context";
@@ -143,7 +144,7 @@ export function ProjectAssets<T extends AssetOwner>({ project, role, disabled, o
 
   function boundAsset(binding: AssetBinding) {
     return <article className="asset-card" key={binding.binding_id} data-workspace-item={binding.binding_id} data-workspace-asset={binding.id} tabIndex={-1} aria-label={`${roleLabels[binding.asset_role]}: ${binding.original_filename}`}>
-      {isBrand && binding.asset_role === "favicon" ? <div className="brand-favicon-preview">{[16, 32].map(size => <span key={size}><AssetImage asset={binding} alt={`${binding.alt_text?.th || "favicon"} ${size} พิกเซล`} width={size} height={size} /><small>{size} px</small></span>)}</div> : <Preview asset={binding} alt={binding.alt_text?.th} />}<div className="asset-caption"><strong>{roleLabels[binding.asset_role]}</strong>{isProject && binding.is_primary && <span className="project-media-primary">ไฟล์หลักของหมวด</span>}<span className="small-text muted">{binding.original_filename}</span><RightsBadge status={binding.rights_status} from={binding.asset_effective_from} to={binding.asset_effective_to} />{binding.alt_text?.th && <p className="small-text">{binding.alt_text.th}</p>}{isSample(binding) && <span className="sample-label">ไฟล์ตัวอย่างที่มากับระบบ</span>}<AssetFileLink asset={binding}>{binding.mime_type === "application/pdf" ? "ดาวน์โหลด PDF" : "เปิดภาพขนาดเต็ม"}<span className="visually-hidden"> {binding.original_filename} (เปิดในแท็บใหม่)</span></AssetFileLink>{canReview && !isBrand && <button className="button secondary" disabled={disabled || workflowBusy || preparingReview || logoBusy} onClick={() => void reviewBinding(binding)}>{binding.rights_status === "approved" ? "ตรวจสอบสิทธิ์" : "อนุมัติใช้ไฟล์"}</button>}{canEdit && <button className="button secondary" disabled={disabled || workflowBusy || preparingReview || logoBusy} onClick={() => setDialog({ type: "remove", binding })}>นำออกจาก{subject}</button>}</div>
+      {isBrand && binding.asset_role === "favicon" ? <div className="brand-favicon-preview">{[16, 32].map(size => <span key={size}><AssetImage asset={binding} alt={`${binding.alt_text?.th || "favicon"} ${size} พิกเซล`} width={size} height={size} /><small>{size} px</small></span>)}</div> : !isBrand && <Preview asset={binding} alt={binding.alt_text?.th} />}<div className="asset-caption">{!isBrand && <strong>{roleLabels[binding.asset_role]}</strong>}{isProject && binding.is_primary && <span className="project-media-primary">ไฟล์หลักของหมวด</span>}{!isBrand && <><span className="small-text muted">{binding.original_filename}</span><RightsBadge status={binding.rights_status} from={binding.asset_effective_from} to={binding.asset_effective_to} /></>}{binding.alt_text?.th && <p className="small-text">{binding.alt_text.th}</p>}{isSample(binding) && <span className="sample-label">ไฟล์ตัวอย่างที่มากับระบบ</span>}<AssetFileLink asset={binding}>{binding.mime_type === "application/pdf" ? "ดาวน์โหลด PDF" : "เปิดภาพขนาดเต็ม"}<span className="visually-hidden"> {binding.original_filename} (เปิดในแท็บใหม่)</span></AssetFileLink>{canReview && !isBrand && <button className="button secondary" disabled={disabled || workflowBusy || preparingReview || logoBusy} onClick={() => void reviewBinding(binding)}>{binding.rights_status === "approved" ? "ตรวจสอบสิทธิ์" : "อนุมัติใช้ไฟล์"}</button>}{canEdit && !isBrand && <button className="button secondary" disabled={disabled || workflowBusy || preparingReview || logoBusy} onClick={() => setDialog({ type: "remove", binding })}>นำออกจาก{subject}</button>}</div>
       <ContentWorkflow target={{ kind: isBrand ? "brand_asset" : "project_asset", identity: { id: binding.binding_id } }} label={`${roleLabels[binding.asset_role]}: ${binding.original_filename}`} revision={project.updated_at} disabled={disabled || Boolean(dialog) || preparingReview || logoBusy || workflowOwners.size > 0 && !workflowOwners.has("binding:" + binding.binding_id)} onEditingChange={value => workflowEditing("binding:" + binding.binding_id, value)} onChanged={refreshAfterReview} onReload={refreshAfterReview} />
     </article>;
   }
@@ -169,7 +170,7 @@ export function ProjectAssets<T extends AssetOwner>({ project, role, disabled, o
         {loading ? <div className="loading-state asset-loading" role="status"><span className="spinner" />กำลังโหลดคลังสื่อ…</div> : error ? <p className="muted small-text">กดโหลดคลังสื่อใหม่เพื่อตรวจสอบรายการล่าสุด</p> : !filtered.length ? <p className="asset-empty muted">{search ? "ไม่พบไฟล์ที่ตรงกับคำค้น" : "ยังไม่มีไฟล์ในคลัง"}</p> : <><p className="small-text muted asset-result-count" role="status">พบ {filtered.length} ไฟล์</p><div className="library-grid">{filtered.map(asset => <article className="library-asset" key={asset.id} aria-label={asset.original_filename}><Preview asset={asset} /><div className="library-asset-body"><h4>{asset.original_filename}</h4><RightsBadge status={asset.rights_status} from={asset.effective_from} to={asset.effective_to} /><p className="small-text muted">{asset.mime_type === "application/pdf" ? "PDF" : asset.mime_type.replace("image/", "").toUpperCase()} · {sizeLabel(asset.file_size)}{asset.width && asset.height ? ` · ${asset.width} × ${asset.height} พิกเซล` : ""}</p>{isSample(asset) && <p className="sample-label">ไฟล์ตัวอย่างที่มากับระบบ</p>}<details className="asset-metadata"><summary>ข้อมูลไฟล์และสิทธิ์</summary><dl><div><dt>หลักฐานและเงื่อนไขสิทธิ์</dt><dd>{asset.rights_notes || "ยังไม่ได้ระบุ"}</dd></div><div><dt>เริ่มใช้สิทธิ์</dt><dd>{dateLabel(asset.effective_from)}</dd></div><div><dt>สิ้นสุดสิทธิ์</dt><dd>{asset.effective_to ? dateLabel(asset.effective_to) : "ไม่ได้ระบุวันสิ้นสุด ไม่ใช่การรับรองสิทธิ์ตลอดไป"}</dd></div><div><dt>ตรวจสิทธิ์ล่าสุด</dt><dd>{dateLabel(asset.reviewed_at)}{asset.reviewed_by && <><br /><ActorName id={asset.reviewed_by} /></>}</dd></div>{asset.review_reason && <div><dt>เหตุผลในการตรวจสิทธิ์</dt><dd>{asset.review_reason}</dd></div>}<div><dt>รหัสตรวจสอบไฟล์</dt><dd className="checksum">{asset.checksum || "ไม่มีข้อมูล"}</dd></div></dl></details><AssetFileLink asset={asset}>{asset.mime_type === "application/pdf" ? "ดาวน์โหลด PDF" : "เปิดภาพขนาดเต็ม"}<span className="visually-hidden"> {asset.original_filename} (เปิดในแท็บใหม่)</span></AssetFileLink><div className="library-asset-actions">{canEdit && <button className="button secondary" disabled={disabled || workflowBusy || preparingReview || logoBusy} onClick={() => setDialog({ type: "bind", asset })}>เลือกใช้กับ{subject}</button>}{canReview && <button className="button secondary" disabled={disabled || workflowBusy || preparingReview || logoBusy} onClick={() => setDialog({ type: "review", asset })}>ตรวจสอบสิทธิ์</button>}</div></div></article>)}</div></>}
       </section>}
       <h3 className="asset-section-title">ไฟล์ของ{subject} <span className="count">{bindings.length}</span></h3>
-      {isBrand ? <BrandLogoManager project={project} disabled={disabled || workflowBusy || Boolean(dialog) || preparingReview} canEdit={canEdit} canReview={canReview} onChanged={onProjectChanged} onEditingChange={setLogoBusy} renderBinding={boundAsset} /> : !bindings.length ? <p className="asset-empty muted">ยังไม่มีไฟล์ประกอบ{subject} {isProject ? "เลือกประเภทด้านบน แล้วอัปโหลดไฟล์ใหม่หรือเปิดคลังสื่อเพื่อใช้ไฟล์เดิม" : "เลือกไฟล์จากคลังแล้วกำหนดบทบาท"}</p> : <div className="asset-grid bound-assets">{bindings.map(boundAsset)}</div>}
+      {isBrand ? <BrandLogoManager project={project} disabled={disabled || workflowBusy || Boolean(dialog) || preparingReview} canEdit={canEdit} canReview={canReview} onChanged={onProjectChanged} onEditingChange={setLogoBusy} renderBinding={boundAsset} onRemove={binding => setDialog({ type: "remove", binding })} /> : !bindings.length ? <p className="asset-empty muted">ยังไม่มีไฟล์ประกอบ{subject} {isProject ? "เลือกประเภทด้านบน แล้วอัปโหลดไฟล์ใหม่หรือเปิดคลังสื่อเพื่อใช้ไฟล์เดิม" : "เลือกไฟล์จากคลังแล้วกำหนดบทบาท"}</p> : <div className="asset-grid bound-assets">{bindings.map(boundAsset)}</div>}
     </div>
     <UploadResult value={recentUpload} />
     {dialog?.type === "upload" && isProject && <ProjectUploadDialog project={project} purpose={purpose} onProjectChanged={onProjectChanged} onCancel={saved => { setDialog(null); if (saved) setNotice(`เพิ่มไฟล์ในข้อมูลร่างแล้ว ${saved} ไฟล์ ผู้เผยแพร่ต้องตรวจสิทธิ์ก่อนเผยแพร่`); if (libraryOpen) void loadLibrary(); }} />}
@@ -223,8 +224,8 @@ function suggestLogoRole(filename: string, facts: LogoFacts): LogoRole {
   return facts.width && facts.width === facts.height && facts.width <= 512 ? "favicon" : "logo_primary";
 }
 
-function BrandLogoManager<T extends AssetOwner>({ project, disabled, canEdit, canReview, onChanged, renderBinding, onEditingChange }: {
-  project: T; disabled: boolean; canEdit: boolean; canReview: boolean; onChanged: (data: T) => void; renderBinding: (binding: AssetBinding) => ReactNode; onEditingChange: (value: boolean) => void;
+function BrandLogoManager<T extends AssetOwner>({ project, disabled, canEdit, canReview, onChanged, renderBinding, onRemove, onEditingChange }: {
+  project: T; disabled: boolean; canEdit: boolean; canReview: boolean; onChanged: (data: T) => void; renderBinding: (binding: AssetBinding) => ReactNode; onRemove: (binding: AssetBinding) => void; onEditingChange: (value: boolean) => void;
 }) {
   const hosted = Boolean(useHostedSession());
   async function inspectStoredLogo(asset: Asset) {
@@ -239,18 +240,11 @@ function BrandLogoManager<T extends AssetOwner>({ project, disabled, canEdit, ca
   const locked = useRef(false);
   const preparingRef = useRef(false);
   const latest = useRef(project);
-  const inputs = useRef<Partial<Record<LogoRole, HTMLInputElement | null>>>({});
   const [pending, setPending] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState("");
   const [bulk, setBulk] = useState(false);
   const [attempted, setAttempted] = useState(false);
-  const [dragging, setDragging] = useState(false);
-  const [libraryRole, setLibraryRole] = useState<LogoRole | null>(null);
-  const [library, setLibrary] = useState<Asset[]>([]);
-  const [libraryError, setLibraryError] = useState("");
-  const [libraryLoading, setLibraryLoading] = useState(false);
-  const [librarySearch, setLibrarySearch] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [rights, setRights] = useState<Asset[] | null>(null);
   useEffect(() => { if (!locked.current) latest.current = project; }, [project]);
@@ -259,7 +253,7 @@ function BrandLogoManager<T extends AssetOwner>({ project, disabled, canEdit, ca
   const remaining = items.filter(item => item.status !== "saved");
   const savedCount = items.length - remaining.length;
   const blocked = disabled || pending || preparing || bulk || Boolean(remaining.length);
-  useEffect(() => { onEditingChange(pending || preparing || bulk || Boolean(remaining.length || rights || libraryRole || libraryLoading)); return () => onEditingChange(false); }, [pending, preparing, bulk, remaining.length, rights, libraryRole, libraryLoading, onEditingChange]);
+  useEffect(() => { onEditingChange(pending || preparing || bulk || Boolean(remaining.length || rights)); return () => onEditingChange(false); }, [pending, preparing, bulk, remaining.length, rights, onEditingChange]);
   useEffect(() => {
     if (bulk || (!pending && !remaining.length)) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -319,20 +313,13 @@ function BrandLogoManager<T extends AssetOwner>({ project, disabled, canEdit, ca
       if (files.length > 1 || !role) setBulk(true); else await process(rows);
     } finally { preparingRef.current = false; setPreparing(false); }
   }
-  async function openLibrary(role: LogoRole) {
+  async function chooseAsset(asset: Asset, role: LogoRole) {
     if (blocked || locked.current || preparingRef.current) return;
-    setLibraryRole(role); setLibrarySearch(""); setLibraryError(""); setLibraryLoading(true);
-    try { setLibrary((await request<Asset[]>("v1/admin/assets")).filter(asset => logoTypes.includes(asset.mime_type))); }
-    catch (cause) { setLibraryError(cause instanceof Error ? cause.message : "โหลดคลังสื่อไม่สำเร็จ"); }
-    finally { setLibraryLoading(false); }
-  }
-  async function chooseAsset(asset: Asset) {
-    if (!libraryRole || pending || disabled || locked.current || preparingRef.current) return;
     preparingRef.current = true; setPreparing(true);
     try {
       const inspected = await inspectStoredLogo(asset);
-      const rows: LogoItem[] = [{ key: nextKey.current++, asset, role: libraryRole, alt: alts[libraryRole], facts: { ...inspected, width: asset.width ?? inspected.width, height: asset.height ?? inspected.height }, status: "ready", error: "" }];
-      setLibraryRole(null); setAttempted(false); replaceItems(rows); await process(rows);
+      const rows: LogoItem[] = [{ key: nextKey.current++, asset, role, alt: alts[role], facts: { ...inspected, width: asset.width ?? inspected.width, height: asset.height ?? inspected.height }, status: "ready", error: "" }];
+      setAttempted(false); replaceItems(rows); await process(rows);
     } finally { preparingRef.current = false; setPreparing(false); }
   }
   async function openRights() {
@@ -356,17 +343,46 @@ function BrandLogoManager<T extends AssetOwner>({ project, disabled, canEdit, ca
     <button type="button" className="button primary" disabled={disabled || preparing || !selected.length} onClick={() => void openRights()}>อนุมัติใช้โลโก้ที่เลือก ({selected.length})</button>
   </div>;
   return <>
-    {canEdit && <div className={`brand-logo-dropzone ${dragging ? "dragging" : ""}`} onDragOver={event => { event.preventDefault(); if (!blocked) setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={event => { event.preventDefault(); setDragging(false); void chooseFiles(Array.from(event.dataTransfer.files)); }}><strong>วางโลโก้หลายไฟล์ที่นี่ แล้วตรวจบทบาทก่อนอัปโหลด</strong><label className="button secondary">เลือกโลโก้หลายไฟล์<input type="file" multiple accept={logoTypes.join(",")} className="visually-hidden" aria-label="เลือกโลโก้หลายไฟล์" disabled={blocked} onChange={event => { void chooseFiles(Array.from(event.target.files ?? [])); event.target.value = ""; }} /></label><p className="field-help">PNG, JPEG, WebP ไม่เกิน 30 MiB · SVG ไม่เกิน 2 MiB · การแทนที่เก็บประวัติการผูกเดิมไว้</p></div>}
+    {canEdit && <MediaUploadField mode="multiple" label="เลือกโลโก้หลายไฟล์"
+      context={{ v: 1, kind: "brand", ref: project.public_brand_id!, purpose: "logo_primary" }}
+      accept={logoTypes} disabled={blocked} onFiles={files => chooseFiles(files)}
+      hint="ตรวจบทบาทก่อนอัปโหลด · การแทนที่เก็บประวัติการผูกเดิมไว้" />}
     {!selected.length && logoApproval}
-    {!bulk && error && <div className="notice error" role="alert">{error}</div>}{preparing && <p role="status">กำลังตรวจสอบไฟล์…</p>}
-    <div className="brand-logo-slots" onDragOver={event => { if (canEdit) event.preventDefault(); }} onDrop={event => { if (!canEdit) return; event.preventDefault(); void chooseFiles(Array.from(event.dataTransfer.files)); }}>{brandLogoRoles.map(role => {
+    <div className="brand-logo-slots">{brandLogoRoles.map(role => {
       const logos = bindings.filter(binding => binding.asset_role === role);
-      return <section className="brand-logo-slot" data-logo-role={role} data-workspace-media-role={role} tabIndex={-1} key={role} aria-label={roleLabels[role]} onDragOver={event => { if (canEdit) event.preventDefault(); }} onDrop={event => { if (!canEdit) return; event.preventDefault(); event.stopPropagation(); const files = Array.from(event.dataTransfer.files); void chooseFiles(files, files.length === 1 ? role : undefined); }}><div className="brand-logo-slot-heading"><h4>{roleLabels[role]}</h4><span className="small-text">{role === "logo_primary" ? "จำเป็น" : "ไม่บังคับ"}</span></div>{logos.length ? logos.map(binding => <div key={binding.binding_id}>{canReview && <label className="brand-logo-select"><input type="checkbox" checked={selected.includes(binding.id)} disabled={disabled || preparing} onChange={event => setSelected(previous => event.target.checked ? [...new Set([...previous, binding.id])] : previous.filter(id => id !== binding.id))} />เลือกอนุมัติ {binding.original_filename}</label>}{renderBinding(binding)}</div>) : <div className="asset-empty"><AssetIcon /><p>ยังไม่มี{roleLabels[role]}</p><p className="small-text muted">สิทธิ์: ยังไม่มีไฟล์ให้ตรวจสอบ</p></div>}{canEdit && <div className="brand-logo-slot-actions"><div className="form-field"><label htmlFor={`slot-alt-${role}`}>คำอธิบายภาพ (ภาษาไทย) · {roleLabels[role]}</label><textarea id={`slot-alt-${role}`} rows={2} maxLength={1000} value={alts[role]} disabled={blocked} onChange={event => setAlts(previous => ({ ...previous, [role]: event.target.value }))} /></div><div className="asset-toolbar"><button type="button" className="button primary" disabled={blocked || !alts[role].trim()} onClick={() => inputs.current[role]?.click()}>{logos.length ? "เปลี่ยนไฟล์" : "อัปโหลด"}</button><input type="file" ref={element => { inputs.current[role] = element; }} hidden aria-label={`เลือกไฟล์ · ${roleLabels[role]}`} accept={logoTypes.join(",")} disabled={blocked} onChange={event => { void chooseFiles(Array.from(event.target.files ?? []), role); event.target.value = ""; }} /><button type="button" className="button secondary" disabled={blocked || !alts[role].trim()} onClick={() => void openLibrary(role)}>เลือกจากคลัง</button></div><p className="field-help">วางไฟล์ในช่องนี้เพื่ออัปโหลดและผูกเป็น{roleLabels[role]}{logos.length ? " · ไฟล์เดิมคงอยู่ในประวัติและคลัง" : ""}</p></div>}</section>;
+      const slotBusy = !bulk && items.some(item => item.role === role && ["uploading", "waiting", "binding"].includes(item.status));
+      return <section className="brand-logo-slot" data-logo-role={role} data-workspace-media-role={role}
+        tabIndex={-1} key={role} aria-label={roleLabels[role]}>
+        <div className="brand-logo-slot-heading"><span className="small-text">{role === "logo_primary" ? "จำเป็น" : "ไม่บังคับ"}</span></div>
+        {canEdit && <div className="form-field"><label htmlFor={`slot-alt-${role}`}>คำอธิบายภาพ (ภาษาไทย) · {roleLabels[role]}</label>
+          <textarea id={`slot-alt-${role}`} rows={2} maxLength={1000} value={alts[role]} disabled={blocked}
+            onChange={event => setAlts(previous => ({ ...previous, [role]: event.target.value }))} />
+        </div>}
+        <MediaUploadField mode="single" label={roleLabels[role]} inputLabel={`เลือกไฟล์ · ${roleLabels[role]}`}
+          context={{ v: 1, kind: "brand", ref: project.public_brand_id!, purpose: role }} accept={logoTypes}
+          assets={logos.map(binding => ({ ...binding, alt: binding.alt_text.th, effective_from: binding.asset_effective_from, effective_to: binding.asset_effective_to }))}
+          readOnly={!canEdit} disabled={blocked || !alts[role].trim()} busy={slotBusy}
+          waiting={items.some(item => item.role === role && item.status === "waiting")}
+          hint={role === "favicon" ? "แนะนำภาพสี่เหลี่ยมจัตุรัส" : "แนะนำภาพพื้นหลังโปร่งใส"}
+          onFiles={files => chooseFiles(files, role)} batchDrop={files => chooseFiles(files)}
+          onRemoveAsset={canEdit ? index => onRemove(logos[index]) : undefined}
+          library={{
+            load: async () => (await request<Asset[]>("v1/admin/assets")).filter(asset => logoTypes.includes(asset.mime_type)),
+            choose: asset => chooseAsset(asset, role),
+            searchLabel: "ค้นหาชื่อโลโก้ในคลัง",
+            details: asset => logoWarnings(role, { width: asset.width ?? undefined, height: asset.height ?? undefined }).map(warning => <p className="field-help" key={warning}>{warning}</p>),
+          }} />
+        {logos.map(binding => <div key={binding.binding_id}>
+          {canReview && <label className="brand-logo-select"><input type="checkbox" checked={selected.includes(binding.id)}
+            disabled={disabled || preparing} onChange={event => setSelected(previous => event.target.checked ? [...new Set([...previous, binding.id])] : previous.filter(id => id !== binding.id))} />เลือกอนุมัติ {binding.original_filename}</label>}
+          {renderBinding(binding)}
+        </div>)}
+      </section>;
     })}</div>
+    {!bulk && error && <p className="notice error" role="alert">{error}</p>}
     {selected.length > 0 && logoApproval}
     {!bulk && items.length > 0 && <div aria-live="polite">{rowsView()}{!pending && remaining.length > 0 && <button className="button secondary" onClick={() => { if (window.confirm("ไฟล์ที่อัปโหลดแล้วจะยังอยู่ในคลัง ต้องการยกเลิกรายการที่ยังไม่เสร็จหรือไม่?")) { replaceItems([]); setError(""); } }}>ยกเลิกรายการที่ยังไม่เสร็จ</button>}</div>}
     {bulk && <AssetDialog title="ตรวจสอบโลโก้ก่อนอัปโหลด" dirty={remaining.length > 0} pending={pending} error={error} onCancel={closeBatch} onSubmit={event => { event.preventDefault(); if (!duplicates) void process(remaining); }} submitLabel={remaining.length ? attempted ? "ลองอีกครั้งเฉพาะไฟล์ที่ยังไม่สำเร็จ" : "ยืนยันอัปโหลดและผูกโลโก้" : "ผูกโลโก้ครบแล้ว"} submitDisabled={!remaining.length || duplicates} cancelLabel="ปิด" discardMessage="ไฟล์ที่บันทึกแล้วจะยังอยู่ในข้อมูลร่างและคลัง ต้องการปิดรายการที่ยังไม่เสร็จหรือไม่?"><p>{attempted ? "บทบาทและคำอธิบายชุดนี้คงเดิมระหว่างลองใหม่ ตรวจผลแยกแต่ละไฟล์ด้านล่าง" : "บทบาทเป็นเพียงคำแนะนำ ตรวจแต่ละไฟล์และคำอธิบายก่อนยืนยัน ยังไม่มีไฟล์ถูกอัปโหลด"}</p><p className="project-upload-summary" role="status">ผูกแล้ว {savedCount} จาก {items.length} ไฟล์</p>{duplicates && <p className="inline-warning" role="alert">เลือกหนึ่งไฟล์ต่อบทบาท เพื่อไม่ให้ไฟล์ในชุดนี้แทนที่กัน</p>}{rowsView()}<p className="field-help">การแทนที่เก็บการผูกเดิมในประวัติ ข้อมูลที่เผยแพร่อยู่ยังไม่เปลี่ยน</p></AssetDialog>}
-    {libraryRole && <AssetDialog title={`เลือกจากคลัง · ${roleLabels[libraryRole]}`} dirty={false} pending={preparing} error={libraryError} onCancel={() => setLibraryRole(null)} onSubmit={event => event.preventDefault()} submitLabel="เลือกไฟล์จากรายการ" submitDisabled><p>{roleLabels[libraryRole]} · {alts[libraryRole]}</p><p className="field-help">กดเลือกแล้วผูกกับช่องนี้ทันที สถานะสิทธิ์เดิมไม่เปลี่ยน</p><div className="form-field"><label htmlFor="logo-library-search">ค้นหาชื่อโลโก้ในคลัง</label><input id="logo-library-search" type="search" value={librarySearch} onChange={event => setLibrarySearch(event.target.value)} /></div>{libraryLoading ? <p role="status">กำลังโหลดคลังสื่อ…</p> : libraryError ? <button type="button" className="button secondary" onClick={() => void openLibrary(libraryRole)}>ลองโหลดคลังสื่ออีกครั้ง</button> : <div className="library-grid">{library.filter(asset => asset.original_filename.toLocaleLowerCase("th").includes(librarySearch.toLocaleLowerCase("th"))).map(asset => <article className="library-asset" key={asset.id} aria-label={asset.original_filename}><Preview asset={asset} /><div className="library-asset-body"><strong>{asset.original_filename}</strong><RightsBadge status={asset.rights_status} from={asset.effective_from} to={asset.effective_to} />{logoWarnings(libraryRole, { width: asset.width ?? undefined, height: asset.height ?? undefined }).map(warning => <p className="field-help" key={warning}>คำแนะนำ: {warning}</p>)}<button type="button" className="button primary" disabled={preparing} onClick={() => void chooseAsset(asset)}>เลือกใช้เป็น{roleLabels[libraryRole]}</button></div></article>)}</div>}</AssetDialog>}
     {rights && <BatchLogoRights assets={rights} contextFor={() => ({ v: 1, kind: "brand", ref: project.public_brand_id!, purpose: "logo_primary" })} onChanged={rightsChanged} onCancel={() => { setRights(null); setSelected([]); }} />}
   </>;
 }

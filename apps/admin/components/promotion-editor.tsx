@@ -1,5 +1,11 @@
 "use client";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useHubPermissions } from "./accounts";
+import { AssetImage } from "./private-assets";
+import { LocalMediaPreview, MediaUploadField, rasterUploadTypes, type MediaUploadAsset } from "./media-upload-field";
+import { uploadAsset, type Asset } from "./project-assets";
+import { UploadResult } from "./upload-evidence";
+import type { UploadEvidence, UploadFileContext } from "../lib/upload-context";
 import { request } from "./hub-request";
 import { InlineTranslateButton } from "./content-common";
 import { bangkokISO, dateTime, ErrorSummary, Field, localBangkok } from "./content-operations-shared";
@@ -38,11 +44,22 @@ function PromotionTextPair({ id, label, thaiLabel, th, en, onThai, onEnglish, fi
   </div>;
 }
 
-export function PromotionEditor({ promotion, projects, brands, references, defaultProject, defaultBrand = "", defaultGroup = "", defaultTier, contextLocked = false, excludeProject, suggestion, onSaved, onDirty, disabled = false }: {
+type BannerSelection = File | MediaUploadAsset | null;
+
+export function PromotionEditor({ promotion: initialPromotion, projects, brands, references, defaultProject, defaultBrand = "", defaultGroup = "", defaultTier, contextLocked = false, excludeProject, suggestion, onSaved, onDirty, disabled = false }: {
   promotion?: Promotion; projects: Project[]; brands: Brand[]; references: PromotionReferences; defaultProject: string; defaultBrand?: string; defaultGroup?: string;
   defaultTier?: PromotionTier; contextLocked?: boolean; excludeProject?: string | null; suggestion?: SuggestionInput | null;
   onSaved: (row: Promotion) => void; onDirty: (dirty: boolean) => void; disabled?: boolean;
 }) {
+  const permissions = useHubPermissions();
+  const [savedDraft, setSavedDraft] = useState<Promotion>();
+  const promotion = savedDraft ?? initialPromotion;
+  const [bannerSelection, setBannerSelection] = useState<BannerSelection>();
+  const [bannerError, setBannerError] = useState("");
+  const [bannerBusy, setBannerBusy] = useState(false), [bannerWaiting, setBannerWaiting] = useState(false);
+  const [bannerUpload, setBannerUpload] = useState<UploadEvidence | null>(null);
+  const canEditBanner = permissions.can("projects", "edit");
+  const bannerContext: UploadFileContext = { v: 1, kind: "promotion", ref: promotion?.id ?? null };
   const [tier, setTier] = useState<PromotionTier>(promotion ? tierOf(promotion) : defaultTier ?? (defaultBrand ? "brand" : defaultGroup ? "project_group" : "project"));
   const [projectId, setProjectId] = useState(promotion?.project_id ?? defaultProject);
   const [brandId, setBrandId] = useState(promotion?.owning_brand_id ?? defaultBrand);
@@ -122,8 +139,37 @@ export function PromotionEditor({ promotion, projects, brands, references, defau
     });
     return () => { active = false; };
   }, [promotion, scopeOpen, tier, projectId, brandId, groupId, programme, allProjects, targets, excluded, inclusionChanged]);
+  async function applyBanner(row: Promotion, selection: BannerSelection) {
+    setBannerBusy(true); setBannerError("");
+    let selected = selection;
+    try {
+      if (selected instanceof File) {
+        const result = await uploadAsset(selected, { v: 1, kind: "promotion", ref: row.id }, setBannerWaiting);
+        selected = result.asset;
+        setBannerSelection(selected);
+        setBannerUpload(result.upload);
+      }
+      const updated = await request<Promotion>(`v1/admin/promotions/${row.id}/banner`, "PUT", {
+        expected_revision: row.draft_revision, asset_id: selected?.id ?? null,
+      });
+      onDirty(false); onSaved(updated);
+      setSavedDraft(updated);
+      setBannerSelection(undefined);
+    } catch (cause) {
+      setBannerError(`บันทึกร่างแล้ว แต่ยังเปลี่ยนแบนเนอร์ไม่สำเร็จ · ${cause instanceof Error ? cause.message : "กรุณาลองอีกครั้ง"}`);
+    } finally {
+      setBannerBusy(false); setBannerWaiting(false);
+    }
+  }
+
+  async function stageBanner(selection: BannerSelection) {
+    setBannerSelection(selection); setBannerError(""); setBannerUpload(null); onDirty(true);
+    if (promotion && !copyDirty && !scopeDirty) await applyBanner(promotion, selection);
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy || bannerBusy || disabled) return;
     const fields = Array.from(event.currentTarget.elements).filter((field): field is HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement => field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement);
     const errors = fields.filter(field => !field.validity.valid).map(field => ({ id: field.id, label: field.labels?.[0]?.textContent ?? "ตรวจสอบช่องข้อมูล" }));
     if (value.starts_at && value.ends_at && value.starts_at >= value.ends_at) errors.push({ id: "promotion-ends_at", label: "เวลาสิ้นสุดต้องอยู่หลังเวลาเริ่มต้น" });
@@ -154,13 +200,24 @@ export function PromotionEditor({ promotion, projects, brands, references, defau
       starts_at: promotion && value.starts_at === localBangkok(promotion.starts_at) ? promotion.starts_at : bangkokISO(value.starts_at),
       ends_at: promotion && value.ends_at === localBangkok(promotion.ends_at) ? promotion.ends_at : bangkokISO(value.ends_at),
     };
-    try { const row = await request<Promotion>(promotion ? `v1/admin/promotions/${promotion.id}` : "v1/admin/promotions", promotion ? "PATCH" : "POST", payload); onDirty(false); onSaved(row); }
+    try {
+      if (savedDraft && !copyDirty && !scopeDirty && bannerSelection !== undefined) {
+        await applyBanner(savedDraft, bannerSelection);
+        return;
+      }
+      const row = await request<Promotion>(promotion ? `v1/admin/promotions/${promotion.id}` : "v1/admin/promotions", promotion ? "PATCH" : "POST", payload);
+      if (bannerSelection === undefined) { onDirty(false); onSaved(row); return; }
+      setSavedDraft(row); setCopyDirty(false); setScopeDirty(false); setInclusionChanged(false);
+      await applyBanner(row, bannerSelection);
+    }
     catch (e) { setError(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ ข้อมูลที่กรอกยังอยู่"); } finally { setBusy(false); }
   }
   const allowedTargets = promotion?.scope_target_types ?? (promotion ? ["project", "brand", "project_group", "commercial_type"] : tier === "project" ? ["commercial_type"] : ["brand", "project_group"].includes(tier) ? [] : ["project", "brand", "project_group", "commercial_type"]);
   const exampleMonth = localBangkok(new Date().toISOString()).slice(2, 7).replace("-", "");
   const verifyingExclusions = inclusionChanged && excluded.length > 0 && scopePending;
-  const banner = promotion?.banners?.[0];
+  const localBanner = typeof File !== "undefined" && bannerSelection instanceof File ? bannerSelection : null;
+  const banner = bannerSelection === undefined ? promotion?.draft_banner
+    : bannerSelection && !(bannerSelection instanceof File) ? bannerSelection : null;
   const invalidField = (id: string) => invalid.some(field => field.id === id) || undefined;
   return <div className="promo-editor-layout">
     <form className="content-form registry-panel promo-section-card promo-unified-form" noValidate onSubmit={submit}>
@@ -175,7 +232,10 @@ export function PromotionEditor({ promotion, projects, brands, references, defau
           <Field id="promotion-owner" label={text.promotion_owner}><select id="promotion-owner" className="registry-input" value={tier} disabled={locked} onChange={e => { chooseTier(e.target.value as PromotionTier); }}>{Object.entries(promotionTiers).map(([key, label]) => <option key={key} value={key}>{key === "project" ? text.promotion_owner_project : key === "brand" ? text.promotion_owner_brand : label}</option>)}</select></Field>
           {tier === "project" && <Field id="promotion-project" label="โครงการ"><select id="promotion-project" className="registry-input" value={projectId} required disabled={locked} onChange={e => { setProjectId(e.target.value); setTargets([]); setExcluded([]); scopeChanged(); }}><option value="">เลือกโครงการ</option>{projects.map(project => <option key={project.id} value={project.id}>{project.public_name?.th || project.public_name?.en || project.source_name || text.project}</option>)}</select></Field>}
           {tier === "brand" && <Field id="promotion-brand" label={text.brand}><select id="promotion-brand" className="registry-input" value={brandId} required disabled={locked} onChange={e => { setBrandId(e.target.value); setTargets([]); setExcluded([]); scopeChanged(); }}><option value="">เลือกแบรนด์</option>{brands.map(brand => <option key={brand.id} value={brand.id}>{workspaceName(brand.label)}</option>)}</select></Field>}
-          {tier === "project_group" && <Field id="promotion-project-group" label="กลุ่มโครงการ"><select id="promotion-project-group" className="registry-input" value={groupId} required disabled={locked} onChange={e => { setGroupId(e.target.value); setTargets([]); setExcluded([]); scopeChanged(); }}><option value="">เลือกกลุ่มโครงการ</option>{references.project_groups?.map(group => <option key={group.id} value={group.id}>{workspaceName(group.label)}</option>)}</select></Field>}
+          {tier === "project_group" && <Field id="promotion-project-group" label="กลุ่มโครงการ"><select id="promotion-project-group" className="registry-input" value={groupId} required disabled={locked} onChange={e => { setGroupId(e.target.value); setTargets([]); setExcluded([]); scopeChanged(); }}><option value="">เลือกกลุ่มโครงการ</option>{references.project_groups?.map(group => {
+            const label = workspaceName(group.label).trim();
+            return <option key={group.id} value={group.id}>{label && label !== "—" && label !== group.id ? `(${group.id}) ${label}` : group.id}</option>;
+          })}</select></Field>}
           {tier === "corporate" && <Field id="promotion-programme" label="โปรแกรมขององค์กร"><select id="promotion-programme" className="registry-input" value={programme} onChange={e => { setProgramme(e.target.value); if (e.target.value) { setTargets([]); setAllProjects(false); } inclusionEdited(); }}><option value="">ทุกโครงการที่เปิดใช้งาน หรือเลือกขอบเขตเอง</option>{references.programmes?.map(programme => <option key={programme.id ?? programme.key} value={programme.id ?? programme.key}>{workspaceName(programme.label)}</option>)}</select></Field>}
           <div className="promo-code-choice">
             {!promotion && <>{!customCode && <p>สร้างรหัสอัตโนมัติเมื่อบันทึก (เช่น PRM-{promotionCodePrefixes[tier]}-{exampleMonth}-001)</p>}
@@ -187,6 +247,27 @@ export function PromotionEditor({ promotion, projects, brands, references, defau
           {tier === "campaign" && <><PromotionTextPair id="promotion-campaign-name" label="ชื่อแคมเปญ" th={value.campaignName} en={english.campaignName} maxLength={300} singleLine required={Boolean(english.campaignName.trim())} onThai={next => update("campaignName", next)} onEnglish={next => updateEnglish("campaignName", next)} disabled={busy || disabled} /><Field id="promotion-campaign-slug" label="ชื่อแคมเปญในลิงก์" hint="ภาษาอังกฤษตัวเล็ก ตัวเลข และขีดกลาง"><input id="promotion-campaign-slug" className="registry-input" maxLength={120} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" value={value.campaignSlug} onChange={e => update("campaignSlug", e.target.value)} /></Field><Field id="promotion-ads-code" label="รหัสแคมเปญโฆษณาอ้างอิง" hint="ข้อมูลอ้างอิง ไม่เชื่อมการอนุมัติงบโฆษณา"><input id="promotion-ads-code" className="registry-input" maxLength={200} value={value.adsCode} onChange={e => update("adsCode", e.target.value)} /></Field></>}
           {tier === "project" && <PromotionTextPair id="promotion-unit-note" label="เงื่อนไขแปลงหรือยูนิตที่ร่วมรายการ" thaiLabel="เงื่อนไขแปลงหรือยูนิตที่ร่วมรายการ" th={value.unitNote} en={english.unitNote} maxLength={2000} onThai={next => update("unitNote", next)} onEnglish={next => updateEnglish("unitNote", next)} disabled={busy || disabled} />}
         </div></section>
+        <section className="promo-form-group">
+          <MediaUploadField mode="single" label="ภาพแบนเนอร์โปรโมชัน" context={bannerContext}
+            hint="แนะนำสัดส่วน 16:9 · ภาพใหม่รอตรวจสิทธิ์"
+            files={localBanner ? [localBanner] : []} assets={banner ? [banner] : []}
+            readOnly={!canEditBanner} disabled={disabled || busy} busy={bannerBusy} waiting={bannerWaiting}
+            error={bannerError} result={<UploadResult value={bannerUpload} />}
+            onFiles={files => stageBanner(files[0])}
+            onRemoveFile={() => { void stageBanner(null); }}
+            onRemoveAsset={canEditBanner ? () => stageBanner(null) : undefined}
+            library={{
+              load: async () => (await request<(Asset & { metadata_state: string; marketing_publication: boolean; ai_exposure: string })[]>("v1/admin/assets"))
+                .filter(asset => (rasterUploadTypes.some(mime => mime === asset.mime_type) || ["image/gif", "image/avif"].includes(asset.mime_type))
+                  && asset.media_category === "promotion_ad" && asset.metadata_state === "confirmed"
+                  && asset.marketing_publication && asset.ai_exposure !== "internal"),
+              choose: stageBanner,
+            }}
+            actions={bannerError && promotion && bannerSelection !== undefined && !copyDirty && !scopeDirty && <button
+              type="button" className="button secondary" disabled={busy || bannerBusy}
+              onClick={() => void applyBanner(promotion, bannerSelection)}>ลองบันทึกแบนเนอร์อีกครั้ง</button>} />
+          {!promotion && canEditBanner && <p className="field-help">ภาพที่เลือกจะแนบเมื่อบันทึกร่างโปรโมชัน</p>}
+        </section>
         <section className="promo-form-group promo-scope-editor"><div className="promo-section-head"><h4>กลุ่มเป้าหมายและขอบเขตโครงการ</h4>{!scopeOpen && <button type="button" className="button secondary" onClick={() => setScopeOpen(true)}>แก้ไขขอบเขตและช่วงเวลา</button>}</div>
           <p>{text.promotion_owner}: {promotionTiers[tier]}</p>
           {(promotion?.applicability_complete === false || scope?.applicability_complete === false) && <p className="notice">{contentScopeText.scope_references_partial}</p>}
@@ -199,7 +280,7 @@ export function PromotionEditor({ promotion, projects, brands, references, defau
             {!allProjects && !programmeScope && <PromotionTargetPicker references={references} targets={targets} allowed={allowedTargets} ownerProject={tier === "project" ? projectId : ""}
               onChange={next => { setTargets(next); inclusionEdited(); }} />}
             <PromotionExclusions choices={includedProjects} excluded={excluded} references={references} onChange={ids => { setExcluded(ids); scopeChanged(); }} />
-            {promotion && <div className="content-actions"><button type="button" className="button secondary" onClick={() => { setAudience(promotion.audience ?? "general"); setTargets(promotion.targets ?? []); setExcluded(promotion.excluded_project_ids ?? []); setDates({ booking_from: promotion.booking_from ?? "", booking_to: promotion.booking_to ?? "", transfer_from: promotion.transfer_from ?? "", transfer_to: promotion.transfer_to ?? "" }); setProgramme(promotion.programme_key ?? ""); setAllProjects(promotion.all_active_projects ?? false); setInclusionChanged(false); setScopeOpen(false); setScopeDirty(false); onDirty(copyDirty); }}>ยกเลิก</button><button disabled={verifyingExclusions} type="submit" className="button primary">บันทึกขอบเขตและช่วงเวลา</button></div>}
+            {promotion && <div className="content-actions"><button type="button" className="button secondary" onClick={() => { setAudience(promotion.audience ?? "general"); setTargets(promotion.targets ?? []); setExcluded(promotion.excluded_project_ids ?? []); setDates({ booking_from: promotion.booking_from ?? "", booking_to: promotion.booking_to ?? "", transfer_from: promotion.transfer_from ?? "", transfer_to: promotion.transfer_to ?? "" }); setProgramme(promotion.programme_key ?? ""); setAllProjects(promotion.all_active_projects ?? false); setInclusionChanged(false); setScopeOpen(false); setScopeDirty(false); onDirty(copyDirty || bannerSelection !== undefined); }}>ยกเลิก</button><button disabled={verifyingExclusions || bannerBusy} type="submit" className="button primary">บันทึกขอบเขตและช่วงเวลา</button></div>}
           </>}
         </section>
         <section className="promo-form-group"><h4 className="promo-form-group-title">2. สิทธิประโยชน์และระยะเวลาแคมเปญ</h4>
@@ -226,9 +307,9 @@ export function PromotionEditor({ promotion, projects, brands, references, defau
         </section>
         {!promotion && <label className="registry-check"><input type="checkbox" checked={synthetic} onChange={e => { setSynthetic(e.target.checked); changed(); }} />ใช้ข้อมูลสังเคราะห์สำหรับทดสอบระบบเท่านั้น (ไม่ต้องเลือกสำหรับโปรโมชันจริง)</label>}
         <PromotionScopeSummary projects={scope?.items ?? []} count={scope?.count} excludedCount={excluded.length} pending={scopePending} error={scopeError} />
-        <div className="content-actions"><button type="submit" disabled={verifyingExclusions} className="registry-button primary" aria-busy={busy}>{busy ? "กำลังบันทึก…" : "บันทึกร่างโปรโมชัน"}</button></div>
+        <div className="content-actions"><button type="submit" disabled={verifyingExclusions || bannerBusy} className="registry-button primary" aria-busy={busy || bannerBusy}>{busy || bannerBusy ? "กำลังบันทึก…" : "บันทึกร่างโปรโมชัน"}</button></div>
       </fieldset>
     </form>
-    <aside className="promo-preview" aria-label="ตัวอย่างการ์ดบนเว็บไซต์"><h3>ตัวอย่างการ์ดบนเว็บไซต์</h3><p className="content-muted">ตัวอย่างจากร่างที่กำลังแก้ไข</p><article className="promo-preview-card"><span className="promo-badge">{promotionTiers[tier]}</span>{scope && <span className="promo-badge">ใช้กับ {scope.count} โครงการ</span>}{banner ? <img src={`/api/hub/v1/admin/assets/${encodeURIComponent(banner.asset_id)}/file`} alt={workspaceName(banner.caption) || "แบนเนอร์โปรโมชัน"} width={400} height={225} loading="lazy" decoding="async" /> : <div className="promo-preview-banner">ยังไม่ได้เลือกแบนเนอร์</div>}{value.highlight && <strong className="promo-highlight">{value.highlight}</strong>}<h4>{value.title || "ชื่อโปรโมชัน"}</h4><p>{value.summary}</p><ul>{items.map((item, index) => <li key={index}>{benefitText(item)}</li>)}</ul>{value.unitNote && <p>{value.unitNote}</p>}{value.starts_at && value.ends_at && <p>ช่วงแคมเปญ: {dateTime(bangkokISO(value.starts_at))} – {dateTime(bangkokISO(value.ends_at))}</p>}{dates.booking_from && <p>จอง: {dateTime(`${dates.booking_from}T00:00:00+07:00`)} – {dates.booking_to && dateTime(`${dates.booking_to}T00:00:00+07:00`)}</p>}{dates.transfer_from && <p>โอน: {dateTime(`${dates.transfer_from}T00:00:00+07:00`)} – {dates.transfer_to && dateTime(`${dates.transfer_to}T00:00:00+07:00`)}</p>}<small>* {value.disclaimer || "เงื่อนไขเป็นไปตามที่บริษัทกำหนด"}</small></article>{!promotion && <p className="field-help">บันทึกร่างก่อนเพื่ออัปโหลดหรือเลือกแบนเนอร์</p>}{promotion && (promotion.public_project_id || scope?.items[0]?.public_id) && <a className="button secondary" href={`/media?project=${encodeURIComponent(promotion.public_project_id || scope!.items[0].public_id)}&tab=upload&target_type=promotion&target_key=${promotion.id}&category=promotion_ad&usage=banner`}>จัดการภาพแบนเนอร์</a>}</aside>
+    <aside className="promo-preview" aria-label="ตัวอย่างการ์ดบนเว็บไซต์"><h3>ตัวอย่างการ์ดบนเว็บไซต์</h3><p className="content-muted">ตัวอย่างจากร่างที่กำลังแก้ไข</p><article className="promo-preview-card"><span className="promo-badge">{promotionTiers[tier]}</span>{scope && <span className="promo-badge">ใช้กับ {scope.count} โครงการ</span>}{localBanner ? <LocalMediaPreview file={localBanner} /> : banner ? <AssetImage asset={banner} alt={banner.alt || "แบนเนอร์โปรโมชัน"} width={400} height={225} /> : <div className="promo-preview-banner">ยังไม่ได้เลือกแบนเนอร์</div>}{value.highlight && <strong className="promo-highlight">{value.highlight}</strong>}<h4>{value.title || "ชื่อโปรโมชัน"}</h4><p>{value.summary}</p><ul>{items.map((item, index) => <li key={index}>{benefitText(item)}</li>)}</ul>{value.unitNote && <p>{value.unitNote}</p>}{value.starts_at && value.ends_at && <p>ช่วงแคมเปญ: {dateTime(bangkokISO(value.starts_at))} – {dateTime(bangkokISO(value.ends_at))}</p>}{dates.booking_from && <p>จอง: {dateTime(`${dates.booking_from}T00:00:00+07:00`)} – {dates.booking_to && dateTime(`${dates.booking_to}T00:00:00+07:00`)}</p>}{dates.transfer_from && <p>โอน: {dateTime(`${dates.transfer_from}T00:00:00+07:00`)} – {dates.transfer_to && dateTime(`${dates.transfer_to}T00:00:00+07:00`)}</p>}<small>* {value.disclaimer || "เงื่อนไขเป็นไปตามที่บริษัทกำหนด"}</small></article></aside>
   </div>;
 }

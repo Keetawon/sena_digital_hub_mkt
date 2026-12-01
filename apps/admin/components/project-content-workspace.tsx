@@ -12,12 +12,12 @@ import { ProjectCommercialWorkspace } from "./project-commercial-workspace";
 import { WebsiteContentSources } from "./website-content-sources";
 import { TranslationReviewPanel, useFieldCatalog, errorMessage, type Locales, type Translation } from "./content-common";
 
-type Content = { facts: ProjectFact[]; rem: RemFacts & { buildings?: Building[] }; computed: Record<string, number | null>; buildings: Building[]; sections: NarrativeSection[]; selling_points: SellingPoint[]; contacts: Contact[]; translations: Translation[];
+export type ProjectContent = { facts: ProjectFact[]; rem: RemFacts & { buildings?: Building[] }; computed: Record<string, number | null>; buildings: Building[]; sections: NarrativeSection[]; selling_points: SellingPoint[]; contacts: Contact[]; translations: Translation[];
   readiness: { required_missing: number; ready: boolean; items: { field_key: string; point_key?: string; label: Locales; required: boolean; complete: boolean }[] } };
 const categories = [
   { key: "identity", label: "ตัวตนและพิกัดโครงการ", sections: ["identity"] },
   { key: "story_specs", label: "แนวคิด จุดขาย และข้อมูลจำเพาะ", sections: ["narrative", "facts", "buildings"] },
-  { key: "amenities_location", label: "ส่วนกลาง นวัตกรรม และทำเลใกล้เคียง", sections: ["facilities", "features", "places"] },
+  { key: "amenities_location", label: "ส่วนกลาง & ทำเล", sections: ["facilities", "features", "places"] },
   { key: "commercial_contacts", label: "ช่องทางติดต่อ กฎหมาย และการขาย/ลงทุน", sections: ["contacts", "commercial", "investor"] },
   { key: "supplementary", label: "SEO และหลักฐานเว็บเดิม", sections: ["supplementary"] },
   { key: "english", label: "ตรวจทานคำแปลภาษาอังกฤษ", sections: ["english"] },
@@ -40,7 +40,7 @@ export function ProjectContentWorkspace({ projectId: id, navigationBlocked = fal
 }) {
   const permissions = useHubPermissions(), { catalog, error: catalogError } = useFieldCatalog();
   const canEdit = permissions.can("projects", "edit");
-  const [data, setData] = useState<Content | null>(null), [error, setError] = useState("");
+  const [data, setData] = useState<ProjectContent | null>(null), [error, setError] = useState("");
   const [editing, setEditing] = useState(false), [sourceEditing, setSourceEditing] = useState(false);
   const [entityId, setEntityId] = useState<string | undefined>(undefined);
   const [investorFactEditing, setInvestorFactEditing] = useState(false), [investorNarrativeEditing, setInvestorNarrativeEditing] = useState(false);
@@ -59,13 +59,13 @@ export function ProjectContentWorkspace({ projectId: id, navigationBlocked = fal
   useEffect(() => { if (tab === "investor") setEditing(investorFactEditing || investorNarrativeEditing); }, [tab, investorFactEditing, investorNarrativeEditing]);
   const base = `v1/admin/projects/${encodeURIComponent(id)}`;
   const reload = useCallback(async () => {
-    const value = await request<Content>(`${base}/content`);
+    const value = await request<ProjectContent>(`${base}/content`);
     setData({ ...value, sections: value.sections ?? [], selling_points: value.selling_points ?? [], contacts: value.contacts ?? [], translations: value.translations ?? [] });
     onWorkflowChanged?.();
   }, [base, onWorkflowChanged]);
   useEffect(() => {
     let active = true; setData(null); setError("");
-    if (id && permissions.can("projects")) Promise.all([request<Content>(`${base}/content`), request<{ id: string; public_name: Locales }>(base)])
+    if (id && permissions.can("projects")) Promise.all([request<ProjectContent>(`${base}/content`), request<{ id: string; public_name: Locales }>(base)])
       .then(([value, entity]) => { if (active) { setData({ ...value, sections: value.sections ?? [], selling_points: value.selling_points ?? [], contacts: value.contacts ?? [], translations: value.translations ?? [] }); setEntityId(entity.id); } })
       .catch(error => { if (active) setError(errorMessage(error)); });
     return () => { active = false; };

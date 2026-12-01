@@ -7,12 +7,14 @@ export type UploadContext =
   | { v: 1; kind: "model" | "commercial_type"; project_ref: string; ref: string; category: string | null; purpose: string }
   | { v: 1; kind: "media_target"; project_ref: string; target_type: string; target_key: string; category: string | null; usage: string }
   | { v: 1; kind: "disclosure"; project_ref: string; ref: string | null }
+  | { v: 1; kind: "promotion"; ref: string }
+  | { v: 1; kind: "article"; ref: string | null }
   | { v: 1; kind: "knowledge"; candidate_id: string };
 const fields: Record<UploadContext["kind"], readonly string[]> = {
   intake: [], project: ["ref", "category", "purpose"], brand: ["ref", "purpose"],
   model: ["project_ref", "ref", "category", "purpose"], commercial_type: ["project_ref", "ref", "category", "purpose"],
   media_target: ["project_ref", "target_type", "target_key", "category", "usage"],
-  disclosure: ["project_ref", "ref"], knowledge: ["candidate_id"],
+  disclosure: ["project_ref", "ref"], promotion: ["ref"], article: ["ref"], knowledge: ["candidate_id"],
 };
 const purposes: Record<string, readonly string[]> = {
   project: ["media", "hero", "thumbnail", "master_plan", "floor_plan", "brochure"],
@@ -46,21 +48,23 @@ export function parseUploadContext(header: string | null): UploadContext {
   if (Object.keys(value).length !== keys.length || Object.keys(value).some(key => !keys.includes(key))) throw new Error(uploadText.context_invalid);
   for (const key of fields[kind]) {
     const item = value[key];
-    if (item === null && (key === "category" || kind === "disclosure" && key === "ref")) continue;
+    if (item === null && (key === "category" || (kind === "disclosure" || kind === "article") && key === "ref")) continue;
     if (typeof item !== "string" || !/^[\x20-\x7e]{1,200}$/.test(item)) throw new Error(uploadText.context_invalid);
   }
   if (value.category !== undefined && value.category !== null && !uploadCategories.includes(value.category as typeof uploadCategories[number])) throw new Error(uploadText.context_invalid);
   if (purposes[kind] && !purposes[kind].includes(String(value.purpose))) throw new Error(uploadText.context_invalid);
   if (kind === "media_target" && (!["project", "commercial_type", "facility", "feature", "place", "promotion", "article", "building_floor", "selling_point", "disclosure"].includes(String(value.target_type))
     || !["hero", "thumbnail", "gallery", "card", "banner", "evidence"].includes(String(value.usage)))) throw new Error(uploadText.context_invalid);
-  if (kind === "knowledge" && !uuid.test(String(value.candidate_id)) || kind === "disclosure" && value.ref !== null && !uuid.test(String(value.ref))) throw new Error(uploadText.context_invalid);
+  if (kind === "knowledge" && !uuid.test(String(value.candidate_id)) || ["disclosure", "promotion", "article"].includes(kind) && value.ref !== null && !uuid.test(String(value.ref))) throw new Error(uploadText.context_invalid);
   return value as UploadContext;
 }
 export function uploadContextHeader(context: UploadContext): string {
   const header = JSON.stringify(context); parseUploadContext(header); return header;
 }
-export function uploadFileLimit(context: UploadContext, mime: string): number {
+export type UploadFileContext = UploadContext | { v: 1; kind: "promotion"; ref: null };
+export function uploadFileLimit(context: UploadFileContext, mime: string): number {
   if (!uploadMimeTypes.includes(mime as typeof uploadMimeTypes[number])) return 0;
+  if ((context.kind === "promotion" || context.kind === "article") && !["image/png", "image/jpeg", "image/webp"].includes(mime)) return 0;
   if ("purpose" in context && (context.kind === "brand" && mime === "application/pdf" || context.purpose === "brochure" && mime !== "application/pdf" || ["hero", "thumbnail"].includes(context.purpose) && mime === "application/pdf")) return 0;
   const privateFile = context.kind === "intake" || context.kind === "disclosure"
     || "category" in context && (context.category === null || context.category === "legal_document")
@@ -71,8 +75,8 @@ export function uploadFileLimit(context: UploadContext, mime: string): number {
   // Knowledge classification is server-owned; the API applies its resolved private/marketing ceiling before reading bytes.
   return (mime === "application/pdf" ? 50 : 30) * 1024 * 1024;
 }
-export function uploadFileError(file: Pick<File, "size" | "type">, context: UploadContext): string | null {
-  uploadContextHeader(context);
+export function uploadFileError(file: Pick<File, "size" | "type">, context: UploadFileContext): string | null {
+  if (context.kind !== "promotion" || context.ref !== null) uploadContextHeader(context);
   const limit = uploadFileLimit(context, file.type);
   if (!limit) return uploadText.unsupported;
   if (!file.size || file.size > limit) return limit === 10 * 1024 * 1024 ? uploadText.legal_limit

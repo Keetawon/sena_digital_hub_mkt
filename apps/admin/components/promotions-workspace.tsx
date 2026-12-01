@@ -313,7 +313,7 @@ export function PromotionsWorkspace({ role: _role }: { role: LocalRole }) {
           {dirty && <p role="status" className="promo-lock-hint">มีการแก้ไขที่ยังไม่บันทึก</p>}
           {canEdit && row.can_edit === false && <p className="notice">ดูข้อมูลได้บางโครงการเท่านั้น การแก้ไขโปรโมชันนี้ต้องมีสิทธิ์ครบทุกโครงการที่ร่วมรายการ</p>}
           {canEdit && row.can_edit !== false ? <PromotionDraft key={`${row.id}-${row.draft_revision}`} promotion={row} projects={projects} brands={brands} references={references} defaultProject={project} excludeProject={params.get("exclude_project")} disabled={commercialDirty} onSaved={saved} onDirty={setDraftDirty} /> : <section className="registry-panel promo-section-card"><h3>รายละเอียดโปรโมชันฉบับร่าง</h3><PromotionText promotion={row} projects={projects} brands={brands} references={references} /></section>}
-          <PromotionCommercialFields key={`commercial-${row.id}-${row.draft_revision}`} row={row} initialReferences={references} integrated={canEdit && row.can_edit !== false} disabled={draftDirty || row.can_edit === false} onSaved={saved} onDirty={setCommercialDirty} />
+          <PromotionCommercialFields key={`commercial-${row.id}-${row.draft_revision}`} row={row} initialReferences={references} integrated={canEdit && row.can_edit !== false} disabled={draftDirty || row.can_edit === false} draftBusy={draftDirty} onSaved={saved} onDirty={setCommercialDirty} />
           <section className="registry-panel promo-section-card content-review" style={{ marginTop: 0 }}>
             <h3>ผลการตรวจแยกตามรุ่นร่าง</h3>
             {row.reviews?.length ? row.reviews.map((review, index) => <details key={index}>

@@ -9,6 +9,9 @@ import { LocalPersonaPicker, useHubPermissions } from "./accounts";
 import { EventChangeBanner } from "./event-change-banner";
 import { HubShell } from "./hub-shell";
 import type { HubSection } from "./hub-navigation-data";
+import type { UploadContext } from "../lib/upload-context";
+import { MediaUploadField, imageAndPdfUploadTypes } from "./media-upload-field";
+import { uploadAsset, type Asset } from "./project-assets";
 import { request } from "./hub-request";
 import "./events-workspace.css";
 
@@ -126,6 +129,7 @@ type EventDetail = Omit<EventSummary, "approved_join_count" | "pending_join_coun
 type PendingUpload = {
   asset_id: string;
   filename: string;
+  asset: Asset;
   doc_kind: EventAttachment["doc_kind"];
   visibility: EventAttachment["visibility"];
 };
@@ -211,27 +215,9 @@ function QrCodeSvg({ url, size = 196 }: { url: string; size?: number }) {
   );
 }
 
-async function uploadEventAsset(file: File): Promise<{ id: string; filename: string }> {
-  const resp = await fetch("/api/hub/v1/admin/assets", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: {
-      "Content-Type": file.type || "application/pdf",
-      "X-Filename": encodeURIComponent(file.name),
-      "X-Upload-Context": JSON.stringify({ v: 1, kind: "intake" }),
-    },
-    body: await file.arrayBuffer(),
-  });
-  const payload = (await resp.json().catch(() => ({}))) as {
-    data?: { id?: string; asset?: { id?: string } };
-    error?: { message?: string };
-  };
-  const assetId = payload?.data?.id ?? payload?.data?.asset?.id;
-  if (!resp.ok || !assetId) {
-    throw new Error(payload?.error?.message || "อัปโหลดไฟล์ไม่สำเร็จ (รองรับ PDF, PNG, JPEG, WebP ไม่เกิน 10 MB)");
-  }
-  return { id: assetId, filename: file.name };
-}
+const eventUploadContext: UploadContext = { v: 1, kind: "intake" };
+const attachmentVisibility = (kind: EventAttachment["doc_kind"]): EventAttachment["visibility"] =>
+  kind === "quotation" ? "finance_restricted" : "operational";
 
 export function EventsWorkspace({
   localMode = false,
@@ -303,7 +289,9 @@ export function EventsWorkspace({
   const [cContactName, setCContactName] = useState("");
   const [cContactPhone, setCContactPhone] = useState("");
   const [cUploads, setCUploads] = useState<PendingUpload[]>([]);
-  const [cUploading, setCUploading] = useState(false);
+  const [cUploading, setCUploading] = useState<EventAttachment["visibility"] | null>(null);
+  const [cWaiting, setCWaiting] = useState(false);
+  const [cUploadError, setCUploadError] = useState<{ visibility: EventAttachment["visibility"]; message: string }>();
   const [cSubmitting, setCSubmitting] = useState(false);
 
   // 10-second Co-Join state
@@ -330,6 +318,9 @@ export function EventsWorkspace({
   const [dUploadKind, setDUploadKind] = useState<EventAttachment["doc_kind"]>("floor_plan");
   const [dNotifyChange, setDNotifyChange] = useState(false);
   const [dUploading, setDUploading] = useState(false);
+  const [dWaiting, setDWaiting] = useState(false);
+  const [dUploadError, setDUploadError] = useState("");
+  const [dFiles, setDFiles] = useState<File[]>([]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -381,6 +372,8 @@ export function EventsWorkspace({
     try {
       const ev = await request<EventDetail>(`v1/admin/events/${eventId}`);
       setDetail(ev);
+      setDFiles([]);
+      setDUploadError("");
       setDetailTab(initialTab);
       setUVenue(ev.venue_name);
       setUZone(ev.venue_zone);
@@ -415,25 +408,29 @@ export function EventsWorkspace({
     router.push(`/events${next.toString() ? `?${next.toString()}` : ""}`);
   }
 
-  async function handleQuickFilesSelected(fileList: FileList | null, docKind: EventAttachment["doc_kind"]) {
-    if (!fileList?.length) return;
-    setCUploading(true);
-    setErrorMsg(null);
+  async function handleQuickFilesSelected(files: File[], docKind: EventAttachment["doc_kind"]) {
+    const visibility = attachmentVisibility(docKind);
+    setCUploading(visibility);
+    setCUploadError(undefined);
+    const assigned = new Map(cUploads.map(upload => [upload.asset_id, upload.visibility]));
     try {
-      for (const file of Array.from(fileList)) {
-        const uploaded = await uploadEventAsset(file);
-        const vis: EventAttachment["visibility"] = docKind === "quotation" ? "finance_restricted" : "operational";
-        setCUploads(prev => [...prev, { asset_id: uploaded.id, filename: uploaded.filename, doc_kind: docKind, visibility: vis }]);
-        if (!cTitle.trim()) {
-          const guessed = uploaded.filename.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim();
-          if (guessed) setCTitle(guessed);
+      for (const file of files) {
+        const { asset } = await uploadAsset(file, eventUploadContext, setCWaiting);
+        if (assigned.has(asset.id) && assigned.get(asset.id) !== visibility) {
+          throw new Error("ไฟล์นี้อยู่ในรายการที่มีสิทธิ์เข้าถึงอีกประเภท กรุณาเลือกไฟล์อื่น");
         }
+        if (assigned.has(asset.id)) continue;
+        assigned.set(asset.id, visibility);
+        setCUploads(previous => [...previous, { asset_id: asset.id, filename: file.name, asset, doc_kind: docKind, visibility }]);
+        const guessed = file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim();
+        if (guessed) setCTitle(previous => previous.trim() ? previous : guessed);
       }
-      showToast("แนบไฟล์ขึ้นระบบเรียบร้อยแล้ว");
+      showToast("อัปโหลดไฟล์แนบแล้ว");
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : "อัปโหลดไฟล์ไม่สำเร็จ");
+      setCUploadError({ visibility, message: err instanceof Error ? err.message : "อัปโหลดไฟล์ไม่สำเร็จ" });
     } finally {
-      setCUploading(false);
+      setCUploading(null);
+      setCWaiting(false);
     }
   }
 
@@ -581,28 +578,41 @@ export function EventsWorkspace({
     }
   }
 
-  async function handleDetailAttachmentUpload(fileList: FileList | null) {
-    if (!detail || !fileList?.length) return;
+  async function handleDetailAttachmentUpload(files: File[]) {
+    if (!detail || !files.length) return;
+    setDFiles(files);
     setDUploading(true);
-    setErrorMsg(null);
+    setDUploadError("");
+    const visibility = attachmentVisibility(dUploadKind);
+    let current = detail;
+    let completed = 0;
     try {
-      const file = fileList[0];
-      const uploaded = await uploadEventAsset(file);
-      const updated = await request<EventDetail>(`v1/admin/events/${detail.id}/attachments`, "POST", {
-        asset_id: uploaded.id,
-        doc_kind: dUploadKind,
-        visibility: dUploadKind === "quotation" ? "finance_restricted" : "operational",
-        title: uploaded.filename,
-        notify_change: dNotifyChange && dUploadKind === "floor_plan",
-        change_reason: dNotifyChange ? `อัปเดตผังบูธใหม่ (${uploaded.filename})` : "",
-      });
-      setDetail(updated);
-      showToast("แนบไฟล์เข้าอีเวนต์เรียบร้อยแล้ว");
+      for (const file of files) {
+        const { asset } = await uploadAsset(file, eventUploadContext, setDWaiting);
+        if (current.attachments.some(item => item.asset_id === asset.id && item.visibility !== visibility)) {
+          throw new Error("ไฟล์นี้อยู่ในรายการที่มีสิทธิ์เข้าถึงอีกประเภท กรุณาเลือกไฟล์อื่น");
+        }
+        if (!current.attachments.some(item => item.asset_id === asset.id && item.doc_kind === dUploadKind && item.visibility === visibility)) {
+          current = await request<EventDetail>(`v1/admin/events/${detail.id}/attachments`, "POST", {
+            asset_id: asset.id,
+            doc_kind: dUploadKind,
+            visibility,
+            title: file.name,
+            notify_change: dNotifyChange && dUploadKind === "floor_plan",
+            change_reason: dNotifyChange ? `อัปเดตผังบูธใหม่ (${file.name})` : "",
+          });
+          setDetail(previous => previous?.id === current.id ? current : previous);
+        }
+        completed++;
+        setDFiles(files.slice(completed));
+      }
+      showToast("แนบไฟล์เข้าอีเวนต์แล้ว");
       await loadEvents();
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : "แนบไฟล์ไม่สำเร็จ");
+      setDUploadError(err instanceof Error ? err.message : "แนบไฟล์ไม่สำเร็จ");
     } finally {
       setDUploading(false);
+      setDWaiting(false);
     }
   }
 
@@ -878,59 +888,24 @@ export function EventsWorkspace({
                   กรอกเฉพาะ 4 ข้อมูลหลัก + แนบไฟล์ผังบูธ/ใบเสนอราคาที่มีอยู่แล้ว ระบบออกรหัส EVT และป้าย QR หน้าบูธให้ทันที
                 </p>
               </div>
-              <button type="button" className="button secondary" style={{ minHeight: "44px" }} onClick={() => setShowCreate(false)}>
+              <button type="button" className="button secondary" style={{ minHeight: "44px" }} disabled={Boolean(cUploading) || cSubmitting} onClick={() => setShowCreate(false)}>
                 ปิด
               </button>
             </div>
 
             <div className="events-dropzone">
-              <strong>แนบไฟล์ผังบูธ / ใบเข้าอาคาร / ใบเสนอราคา (PDF หรือรูปภาพ)</strong>
-              <span className="event-meta-muted">
-                หากยังไม่ได้พิมพ์ชื่องาน ระบบจะดึงชื่อไฟล์มาตั้งชื่องานให้อัตโนมัติ · แยกสิทธิ์ไฟล์ทั่วไปกับไฟล์การเงินชัดเจน
-              </span>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.6rem" }}>
-                <label className="button secondary" style={{ minHeight: "44px", cursor: "pointer", display: "inline-flex", alignItems: "center" }}>
-                  {cUploading ? "กำลังอัปโหลด..." : "+ แนบผังบูธ / ใบเข้าอาคาร (ทุกทีมดูได้)"}
-                  <input
-                    type="file"
-                    accept=".pdf,image/png,image/jpeg,image/webp"
-                    multiple
-                    hidden
-                    disabled={cUploading}
-                    onChange={e => void handleQuickFilesSelected(e.target.files, "floor_plan")}
-                  />
-                </label>
-                <label className="button secondary" style={{ minHeight: "44px", cursor: "pointer", display: "inline-flex", alignItems: "center" }}>
-                  + แนบใบเสนอราคา / E-Memo (เฉพาะเจ้าภาพ & ทีมหารงบ)
-                  <input
-                    type="file"
-                    accept=".pdf,image/png,image/jpeg,image/webp"
-                    multiple
-                    hidden
-                    disabled={cUploading}
-                    onChange={e => void handleQuickFilesSelected(e.target.files, "quotation")}
-                  />
-                </label>
-              </div>
-              {cUploads.length > 0 && (
-                <div style={{ display: "grid", gap: "0.35rem", marginTop: "0.35rem" }}>
-                  {cUploads.map((u, idx) => (
-                    <div key={`${u.asset_id}-${idx}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "0.85rem" }}>
-                      <span>
-                        {u.visibility === "finance_restricted" ? "🔒 [จำกัดสิทธิ์งบ] " : "📎 [ทุกทีมดูได้] "}
-                        <strong>{u.filename}</strong>
-                      </span>
-                      <button
-                        type="button"
-                        className="button secondary"
-                        onClick={() => setCUploads(prev => prev.filter((_, i) => i !== idx))}
-                      >
-                        ลบออก
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <p className="event-meta-muted">หากยังไม่ได้กรอกชื่องาน ระบบจะใช้ชื่อไฟล์แรกที่อัปโหลด</p>
+              {(["floor_plan", "quotation"] as const).map(kind => {
+                const visibility = attachmentVisibility(kind);
+                const uploads = cUploads.filter(upload => upload.visibility === visibility);
+                return <MediaUploadField key={kind} mode="multiple"
+                  label={kind === "quotation" ? "ใบเสนอราคา / เอกสารงบ · จำกัดสิทธิ์" : "ผังบูธ / ใบเข้าอาคาร · ทุกทีมดูได้"}
+                  context={eventUploadContext} accept={imageAndPdfUploadTypes} assets={uploads.map(upload => ({ ...upload.asset, original_filename: upload.filename }))}
+                  disabled={Boolean(cUploading) || cSubmitting} busy={cUploading === visibility} waiting={cWaiting}
+                  error={cUploadError?.visibility === visibility ? cUploadError.message : ""}
+                  onFiles={files => handleQuickFilesSelected(files, kind)}
+                  onRemoveAsset={index => setCUploads(previous => previous.filter(upload => upload !== uploads[index]))} />;
+              })}
             </div>
 
             <div className="events-form-grid">
@@ -1067,10 +1042,10 @@ export function EventsWorkspace({
             )}
 
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.6rem" }}>
-              <button type="button" className="button secondary" style={{ minHeight: "44px" }} onClick={() => setShowCreate(false)}>
+              <button type="button" className="button secondary" style={{ minHeight: "44px" }} disabled={Boolean(cUploading) || cSubmitting} onClick={() => setShowCreate(false)}>
                 ยกเลิก
               </button>
-              <button type="submit" className="button" style={{ minHeight: "44px" }} disabled={cSubmitting || cUploading}>
+              <button type="submit" className="button" style={{ minHeight: "44px" }} disabled={cSubmitting || Boolean(cUploading)}>
                 {cSubmitting ? "กำลังบันทึก..." : "บันทึกและเปิดประกาศอีเวนต์"}
               </button>
             </div>
@@ -1182,8 +1157,11 @@ export function EventsWorkspace({
                 type="button"
                 className="button secondary"
                 style={{ minHeight: "44px" }}
+                disabled={dUploading}
                 onClick={() => {
                   setDetail(null);
+                  setDFiles([]);
+                  setDUploadError("");
                   if (selectedEventParam) router.push("/events");
                 }}
               >
@@ -1269,7 +1247,8 @@ export function EventsWorkspace({
                         <select
                           aria-label="ประเภทเอกสารแนบเพิ่ม"
                           value={dUploadKind}
-                          onChange={e => setDUploadKind(e.target.value as EventAttachment["doc_kind"])}
+                          disabled={dUploading}
+                          onChange={e => { setDUploadKind(e.target.value as EventAttachment["doc_kind"]); setDFiles([]); setDUploadError(""); }}
                           style={{ minHeight: "40px", borderRadius: "8px", padding: "0 0.5rem" }}
                         >
                           {Object.entries(docKindLabels).map(([k, v]) => (
@@ -1280,24 +1259,22 @@ export function EventsWorkspace({
                         </select>
                         {dUploadKind === "floor_plan" && (
                           <label style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem", fontSize: "0.82rem" }}>
-                            <input type="checkbox" checked={dNotifyChange} onChange={e => setDNotifyChange(e.target.checked)} />
+                            <input type="checkbox" checked={dNotifyChange} disabled={dUploading} onChange={e => setDNotifyChange(e.target.checked)} />
                             แจ้งเตือนทุกทีมว่าผังบูธเปลี่ยน
                           </label>
                         )}
-                        <label className="button secondary" style={{ minHeight: "40px", cursor: "pointer", display: "inline-flex", alignItems: "center" }}>
-                          {dUploading ? "กำลังอัปโหลด..." : "+ อัปโหลดไฟล์เพิ่ม"}
-                          <input
-                            type="file"
-                            accept=".pdf,image/png,image/jpeg,image/webp"
-                            hidden
-                            disabled={dUploading}
-                            onChange={e => void handleDetailAttachmentUpload(e.target.files)}
-                          />
-                        </label>
                       </div>
                     )}
                   </div>
 
+                  {detail.can_manage && <MediaUploadField key={detail.id + dUploadKind} mode="multiple"
+                    label={dUploadKind === "quotation" ? "เพิ่มเอกสารงบ · จำกัดสิทธิ์" : "เพิ่มไฟล์แนบ · ทุกทีมดูได้"}
+                    context={eventUploadContext} accept={imageAndPdfUploadTypes}
+                    files={dFiles} busy={dUploading} waiting={dWaiting} error={dUploadError}
+                    onFiles={handleDetailAttachmentUpload}
+                    onRemoveFile={index => setDFiles(previous => previous.filter((_, i) => i !== index))}
+                    actions={dFiles.length > 0 && <button type="button" className="button secondary" disabled={dUploading}
+                      onClick={() => void handleDetailAttachmentUpload(dFiles)}>ลองอัปโหลดอีกครั้ง</button>} />}
                   {!detail.attachments.length ? (
                     <p className="event-meta-muted" style={{ margin: 0 }}>ยังไม่มีไฟล์แนบในอีเวนต์นี้</p>
                   ) : (

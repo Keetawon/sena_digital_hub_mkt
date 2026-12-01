@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { uploadFileError, type UploadContext } from "../lib/upload-context";
+import { appendMediaFiles, MediaUploadField, imageAndPdfUploadTypes } from "./media-upload-field";
 import { AssetFileLink } from "./private-assets";
 import { Preview, RightsBadge, uploadAsset } from "./project-assets";
 import { newContext, newMetadata, type MediaAsset, type MediaLink } from "./media-common";
@@ -48,7 +49,6 @@ function BuildingFloorPlanSlot({
   const [waiting, setWaiting] = useState(false);
   const [slotError, setSlotError] = useState("");
   const [slotNotice, setSlotNotice] = useState("");
-  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     onBusyChange(openUpload || busy);
@@ -59,6 +59,16 @@ function BuildingFloorPlanSlot({
     ? Array.from({ length: Math.min(building.floors_above, 200) }, (_, idx) => idx + 1).filter(n => !building.skip_floors.includes(n))
     : [];
 
+  const ctx: UploadContext = {
+    v: 1,
+    kind: "media_target",
+    project_ref: projectId,
+    target_type: "building_floor",
+    target_key: building.building_key,
+    category: "floor_plan",
+    usage: "gallery",
+  };
+
   async function submitFloorPlans(event: FormEvent) {
     event.preventDefault();
     if (!canEdit || busy || disabled || !files.length) return;
@@ -68,15 +78,6 @@ function BuildingFloorPlanSlot({
       setSlotError("ชั้นสิ้นสุดต้องไม่น้อยกว่าชั้นเริ่มต้น");
       return;
     }
-    const ctx: UploadContext = {
-      v: 1,
-      kind: "media_target",
-      project_ref: projectId,
-      target_type: "building_floor",
-      target_key: building.building_key,
-      category: "floor_plan",
-      usage: "gallery",
-    };
     const bad = files.find(file => uploadFileError(file, ctx));
     if (bad) {
       setSlotError(`${bad.name}: ${uploadFileError(bad, ctx)}`);
@@ -86,6 +87,7 @@ function BuildingFloorPlanSlot({
     setSlotError("");
     setSlotNotice("");
     const mediaBase = `v1/admin/projects/${encodeURIComponent(projectId)}/media`;
+    let completed = 0;
     try {
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
@@ -117,17 +119,18 @@ function BuildingFloorPlanSlot({
             asset_id: asset.id,
           },
         });
+        completed++;
+        setFiles(files.slice(completed));
       }
-      setFiles([]);
       setCaptionTh("");
       setFloorFrom("");
       setFloorTo("");
-      if (fileRef.current) fileRef.current.value = "";
       setOpenUpload(false);
       await onUploaded();
       setSlotNotice(`อัปโหลดและผูกผังชั้นสำเร็จ ${files.length} ไฟล์`);
     } catch (err) {
       setSlotError(errorMessage(err));
+      if (completed > 0 && completed < files.length) await onUploaded().catch(() => undefined);
     } finally {
       setBusy(false);
       setWaiting(false);
@@ -160,7 +163,7 @@ function BuildingFloorPlanSlot({
           </button>
         )}
       </div>
-      {slotError && <p className="notice error" role="alert">{slotError}</p>}
+      {!openUpload && slotError && <p className="notice error" role="alert">{slotError}</p>}
       {slotNotice && <p className="notice success" role="status">{slotNotice}</p>}
       {links.length === 0 ? (
         <p className="field-help">ยังไม่มีรูปผังชั้นของอาคารนี้ สามารถอัปโหลดแยกตามชั้น (เช่น ชั้น 1, ชั้น 2) หรือช่วงชั้นที่ผังเหมือนกัน (เช่น ชั้น 3–7)</p>
@@ -191,7 +194,6 @@ function BuildingFloorPlanSlot({
       {canEdit && openUpload && (
         <form className="km-slot-card" onSubmit={submitFloorPlans}>
           <h4>อัปโหลดรูปผังชั้น · {building.name.th || building.building_key}</h4>
-          {waiting && <p role="status">รอคิวอัปโหลดสักครู่…</p>}
           <div className="content-two-columns">
             <label className="content-input">
               ตั้งแต่ชั้น (เว้นว่าง = ผังรวม / Master Plan)
@@ -220,10 +222,11 @@ function BuildingFloorPlanSlot({
             ชื่อผังชั้น / คำบรรยาย (เว้นว่างให้ระบบตั้งตามเลขชั้นอัตโนมัติได้)
             <input maxLength={300} placeholder="เช่น Master Plan ชั้น 1 หรือ ผังชั้นพักอาศัย 3–7" value={captionTh} disabled={busy} onChange={e => setCaptionTh(e.target.value)} />
           </label>
-          <label className="content-input">
-            เลือกรูปผังชั้น (PNG, JPEG, WebP หรือ PDF)
-            <input ref={fileRef} type="file" multiple accept="image/png,image/jpeg,image/webp,application/pdf" disabled={busy} onChange={e => { setFiles(Array.from(e.target.files ?? [])); setSlotError(""); }} />
-          </label>
+          <MediaUploadField mode="multiple" label="เลือกรูปผังชั้น" context={ctx} accept={imageAndPdfUploadTypes}
+            files={files} disabled={disabled} busy={busy} waiting={waiting} error={slotError}
+            hint="ระบุเลขชั้นหรือช่วงชั้นของผัง"
+            onFiles={next => { setFiles(previous => appendMediaFiles(previous, next)); setSlotError(""); }}
+            onRemoveFile={index => setFiles(previous => previous.filter((_, i) => i !== index))} />
           <div className="content-actions">
             <button type="button" className="button secondary" disabled={busy} onClick={() => { setOpenUpload(false); setFiles([]); setSlotError(""); }}>
               ยกเลิก

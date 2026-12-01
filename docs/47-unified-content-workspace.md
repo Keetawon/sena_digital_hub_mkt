@@ -370,7 +370,7 @@ DATA/LEGAL reviewers and Online Marketing:
 |---|---|
 | Tab | Existing `promotions`; contextual UI adds no catalog checkbox |
 | View (V) | Promotions V for lists/detail, scope/source chips, preview/history, suggestions and banner summaries; project/brand page additionally needs its own source V; denied tabs emit no private payload or counts |
-| Edit (E) | Promotions E creates/edits drafts, exclusions and suggestion-derived text; Projects E also required for banner upload/binding/metadata commands on the actual project; existing rights-review permission remains separate |
+| Edit (E) | Promotions E creates/edits drafts, exclusions and suggestion-derived text; Projects E also required for banner upload, binding and metadata in the promotion’s scope; existing rights-review permission remains separate |
 | Approve (A) | Promotions A for existing DATA/LEGAL review and approval commands, with existing lane identity and author separation; existing publication/withdrawal specials remain required |
 | Special actions | Reuse existing publish/withdraw/rights specials only; N2 requires source V, current APPROVED versions and independent publisher |
 | Separation | Promotions E/A remain mutually exclusive; exact revision editors and English reviewers cannot publish; DATA and LEGAL evidence retained |
@@ -1078,6 +1078,17 @@ metadata removal and a safe full rewrite are mandatory even without compression
 gain. Legal and unknown-category uploads retain the byte-exact existing limits.
 Implementation and the docs/36 permission card are tracked under W9 in docs/48.
 
+Migration 0107 adds the shared media upload field to Promotions, Articles,
+Brand Logos, Buildings, Unit Types, Facilities and Events. All seven use the
+supervised upload endpoint. Promotion editors can preview a staged banner
+while creating the draft, then attach it in the save flow. Standalone
+promotions own their banner link directly. A failed attachment can be retried
+against the saved draft. Pending article covers can be saved with a draft and
+must pass the existing rights check before the article is submitted. Promotion
+banners retain their existing file and link review requirements. Event
+attachments use the private intake limit and keep their operational and
+finance-restricted visibility.
+
 #### Owner decision and addendum (verbatim)
 
 Owner decision (6 Nov 2026): uploads are optimized automatically and the Hub keeps ONLY the optimized file, not the camera or designer original. The Hub serves the website and AI, not print production; print originals stay with designers and agencies. New workstream W9. It may run in parallel with W4-W6 as a bounded sub-agent that owns the upload files listed below, but merge it before W8 so the UAT covers it. Record the decision verbatim in docs/47 (new section 8.6 "Upload optimization") and log the work in docs/48.
@@ -1335,3 +1346,58 @@ and `HUB_TRANSLATION_MODEL` for the model override.
 คำถามที่ทุกเฟสในกลุ่มโครงการเดียวใช้ร่วมกันอยู่ระดับกลุ่มโครงการ และคำถามของแบรนด์อยู่กับแบรนด์ที่กล่าวถึง
 กลุ่มที่ถามเรื่องเดียวกันจะรวมเหลือกลุ่มเดียว ทีมตอบครั้งเดียวที่ระดับเจ้าของ กลุ่มซ้ำถูกซ่อนจากหน้าคัดกรองแต่ยังเก็บหลักฐานไว้ครบ
 ตรวจนับก่อนและหลังได้ด้วย `node scripts/faq-scope-audit.mjs`
+
+### Sub-second Home, Project Workspace and workflow inventory — 1 December 2026
+
+Migration `202612010106_subsecond_home_and_project_speed.sql` changes only the
+shape of the read queries. Payload keys, ordering, paging, cursors, the
+`hub_app` EXECUTE grants and every RBAC / content-scope guard stay the same;
+the new helpers are private (`revoke ... from public, hub_app, ...`) and are
+reachable only through the unchanged entry points.
+
+- Home (`hub.workspace_home`): the 82 projects' readiness, the missing-fact
+  cells (formerly 355 `hub.workspace_missing_fact_cells` calls), the media
+  checklist, cover/logo/counters and brand readiness each come from one
+  set-based call (`*_set` functions) that reproduces the former per-project
+  functions field by field. Unit scopes are visited in `created_at, id` order
+  after the project scope, so task de-duplication keeps the same winner.
+- Home tasks (`hub.workspace_content_tasks`): a native row that cannot yield a
+  returned/approval/publish task (non-review state, registry question outside
+  review, approved-and-published or approved-but-unpublishable material,
+  already-published selling point) is skipped before any
+  `content_workflow_source` / `content_workflow_version` call. Tab approve bits
+  are read once per call; the BU/brand association filter is skipped when no
+  filter is active, exactly as `workspace_scope_matches_tab` short-circuits.
+- Workflow inventory (`hub.content_workflow_items`): each candidate is resolved
+  by `hub.content_workflow_inventory_item` in one pass — one loaded source, one
+  version lookup, one history context — and the 0104 fields are unchanged.
+  For project-scoped kinds the per-row guards reduce to the caller's tab bit
+  plus `hub.content_project_allowed('projects', level, phase)`, resolved once per
+  call; FAQ/section/contact/asset/media-target rows and every BUD-restricted
+  caller keep the real dispatcher (`hub.content_workflow_guard_loaded` mirrors
+  the permission half of `content_workflow_source`; `asset` rows keep the
+  original function).
+- Project workspace (`hub.workspace_page`): commercial records come from
+  `hub.project_commercial_records_set` (same records, order, states and
+  readiness items, without the version histories and translation lists the page
+  never reads); `hub.content_history` reads each candidate branch newest-first
+  with a `page_size * 4` window and deepens only while a truncated branch could
+  still hide a visible event above the page, so pages and cursors match the
+  former unbounded scan.
+- `hub.project_progress_cache`: `valid_until` is now per identity — the earliest
+  future effective date among the project's own assets/bindings, its published
+  snapshot and its brand's logos — and `infinity` when none exists. Rows stay
+  valid until a `hub.project_progress_dirty` trigger invalidates them; the
+  24-hour silent expiry of the whole 278-project list is gone (docs/32).
+- Admin proxy: FastAPI resolves the caller's live scope fingerprint in the same
+  `load_account` transaction and returns it as `X-Hub-Authority-Key` /
+  `X-Hub-Authority-Expires`. A 2xx private GET is delivered after re-checking
+  that deadline at delivery time, without the two extra `/v1/me` round-trips.
+  Streaming assistant frames, uploads, writes, error responses and any response
+  without the fingerprint keep the live `/v1/me` reader before and after the
+  body; 401 still invalidates (docs/32).
+
+Verification tier: fast check only — admin typecheck, `py_compile` on the two
+API files, `check:auth-writes` (107 migrations, 0 matches) and the migration
+loader's inventory/wrapper checks. The database, API, browser and H1 gates have
+not been run on 0106 yet.

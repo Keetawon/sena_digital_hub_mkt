@@ -528,6 +528,16 @@
       "name": "202611300105_query_speed_optimization.sql",
       "canonical_sha256": "486511465400a9cad347c4fddc03ccd8bd3588ba92be95f16792e077e4bbcc04",
       "executed_sha256": "486511465400a9cad347c4fddc03ccd8bd3588ba92be95f16792e077e4bbcc04"
+    },
+    {
+      "name": "202612010106_subsecond_home_and_project_speed.sql",
+      "canonical_sha256": "301c96bd7486eedb91ca198b7e19ea201ee7729079e29a8dddbee09ba787c836",
+      "executed_sha256": "301c96bd7486eedb91ca198b7e19ea201ee7729079e29a8dddbee09ba787c836"
+    },
+    {
+      "name": "202612010107_inline_promotion_article_uploads.sql",
+      "canonical_sha256": "3c6ba3b277c2b9f3800068733366832cd74808c2be3ae48c81d1e149a6748c6d",
+      "executed_sha256": "3c6ba3b277c2b9f3800068733366832cd74808c2be3ae48c81d1e149a6748c6d"
     }
   ]
 }

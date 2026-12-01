@@ -101,7 +101,7 @@ function reshapeBody(previous: ArticleBody, th: JSONContent): ArticleBody {
 export type ArticleReferences = {
   categories: { code: string; label: Locales }[];
   projects: { ref: string; label: Locales }[]; brands: { ref: string; label: Locales }[]; programmes: { ref: string; label: Locales }[];
-  images: { id: string; original_filename: string; alt_text: Locales; caption: Locales }[];
+  images: { id: string; original_filename: string; mime_type: string; public_url: string | null; alt_text: Locales; caption: Locales }[];
   videos: { id: string; title: Locales }[]; questions: { question_key: string; label: Locales }[];
 };
 const atomLabels = { libraryImage: "ภาพจากคลังสื่อ", mediaVideo: "วิดีโอที่ตรวจแล้ว", faqEmbed: "คำตอบจากคลัง FAQ", projectCard: "การ์ดโครงการ" };

@@ -327,6 +327,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
+        # The live authority fingerprint Authentication.load_account resolved in the
+        # same transaction that authorized this request. The admin proxy validates a
+        # private read delivery against it (X-Hub-Authority-Key is a 64-hex scope
+        # fingerprint; X-Hub-Authority-Expires is its scope deadline, empty = none)
+        # instead of opening two extra /v1/me round-trips per click.
+        authority = request.scope.get("hub_authority")
+        if isinstance(authority, dict) and isinstance(authority.get("key"), str) and authority["key"]:
+            response.headers["X-Hub-Authority-Key"] = authority["key"]
+            response.headers["X-Hub-Authority-Expires"] = str(authority.get("expires_at") or "")
         return response
 
     @app.exception_handler(HTTPException)

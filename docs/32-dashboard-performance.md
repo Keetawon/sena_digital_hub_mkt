@@ -333,3 +333,36 @@ source/browser files against the protected credentials found zero matches.
 Credentials, backups, imported data, screenshots, logs and generated build
 outputs remain excluded from Git. This checkpoint does not resolve or conceal
 the first-load performance limitation above.
+
+### Follow-up: per-identity cache validity and served authority fingerprint, 1 December 2026
+
+Migration `202612010106_subsecond_home_and_project_speed.sql` changes two
+request-path behaviours recorded above without changing any permission rule.
+
+`hub.project_progress_cache.valid_until` is computed per identity instead of as
+one global boundary for every row. A row expires only when the earliest future
+effective date among its own inputs crosses — the project's dates, its bound
+assets and bindings (draft snapshot, published snapshot and the 30-day attention
+horizon) and its brand's logo bindings — and is `infinity` when none exists. A
+row therefore stays valid until a `hub.project_progress_dirty` trigger
+invalidates it; the former `now() + 1 day` fallback (and the global minimum,
+which expired all 278 rows at the next deadline anywhere) no longer rebuild the
+whole list 24 hours after warming. `hub.progress_rows` / `hub.progress_inputs`
+keep refreshing only rows whose `valid_until` has passed.
+
+The hosted API forwarder no longer opens `/v1/me` before and after an ordinary
+private GET. FastAPI resolves the caller's live scope fingerprint
+(`hub.content_scope_identity()`: actor, permission rows, status, role, catalog
+digest, account scopes, scope state and settings, plus its deadline) in the same
+`load_account` transaction that authorized the request and returns it as
+`X-Hub-Authority-Key` / `X-Hub-Authority-Expires`. The proxy delivers a 2xx
+private GET only after re-checking that deadline at delivery time, and still
+invalidates on any 401. Streaming assistant frames, uploads, writes, error
+responses and any response without the fingerprint keep the live `/v1/me`
+reader before and after the body, so a scope or capability change during a
+held body is still discarded. The remaining window is the API's own
+request-to-response time: a revocation that commits after the serving
+`load_account` transaction and before the proxy finishes reading the body is
+applied by the next request, the focus/poll account read and the SQL guards,
+not by a post-response probe. Local and simulation evidence and the updated
+proxy unit checks are recorded in docs/47 and docs/48.

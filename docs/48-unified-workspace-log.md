@@ -10064,3 +10064,53 @@ had passed, still "waiting for fonts to load"; both font requests had returned
 200. On the same build the test passed 3 of 3 when run alone, and the complete
 suite passed on the rerun recorded above. It is recorded as a timing flake under
 full-suite load, not a regression.
+
+## 1 December 2026 — sub-second Home / Project Workspace / inventory (0106, fast check only)
+
+Scope: migration `202612010106_subsecond_home_and_project_speed.sql`, the hosted
+API forwarder and its proxy unit checks. Design and invariants: docs/47
+("Sub-second Home, Project Workspace and workflow inventory"); cache validity
+and proxy authority delivery: docs/32 follow-up. No commit, push, hosted
+connection or hosted change.
+
+What changed, against the post-0105 pure-PG measurements on hosted TEST:
+
+- `hub.workspace_home` (4,874 ms → target < 350 ms): the 355
+  `workspace_missing_fact_cells` calls, 25 `workspace_project_readiness`, 57
+  `project_required_missing_summary`, 33 `workspace_brand_readiness` calls and
+  the per-project cover/logo/counter queries are replaced by
+  `workspace_missing_fact_cells_set`, `project_content_readiness_set`,
+  `project_media_required_missing_set`, `media_checklist_items_set`,
+  `workspace_project_readiness_set`, `workspace_brand_readiness_set` and one
+  extras query; same payload keys, ordering and paging.
+- `hub.workspace_content_tasks` (2,703 ms): provable no-task rows skipped
+  before `content_workflow_source`/`content_workflow_version`; approve bits and
+  the association filter hoisted; the publish descriptor is only built for
+  unpublished, publishable material.
+- `hub.content_workflow_items` (2,304 ms → target < 200 ms): one-pass
+  `content_workflow_inventory_item` (single source, version and history-context
+  lookup) with per-call grants for project-scoped kinds; 0104 fields unchanged.
+- `hub.workspace_page` (800 ms → target < 250 ms): `project_commercial_records_set`
+  replaces the full `project_commercial_workspace` build; `content_history`
+  reads each branch newest-first with a `page_size * 4` window and deepens only
+  while a truncated branch could still hide a visible event above the page.
+- `hub.project_progress_cache`: per-identity `valid_until`, `infinity` without a
+  future deadline; dirty triggers remain the only other invalidation.
+- FastAPI returns the serving `load_account` scope fingerprint
+  (`X-Hub-Authority-Key` / `X-Hub-Authority-Expires`); the proxy delivers a 2xx
+  private GET after re-checking that deadline, without two extra `/v1/me`
+  round-trips (~700–900 ms per click → ~0). SSE frames, uploads, writes, errors
+  and fingerprint-less responses keep both live reads.
+
+Verification tier: quick gate only. `npx tsc --noEmit --incremental false`
+(apps/admin) passed; `py_compile` on `auth.py` and `main.py` passed;
+`npm.cmd run check:auth-writes` passed (107 migrations, 0 matches); the hosted
+migration loader accepts the inventory (0106 pinned before the concurrently
+prepared 0107, identical canonical/executed hashes
+`301c96bd7486eedb91ca198b7e19ea201ee7729079e29a8dddbee09ba787c836`); a static
+balance check of every function body passed. `tests/ui/content-scope-proxy.spec.ts`
+was updated for the served-fingerprint path (header-less bodies keep two reads;
+the expired-scope case now denies at delivery rather than before the fetch) and
+gained five served-fingerprint cases. Not run: `test:db`, `test:api`,
+`test:ui`, H1, the offline build and any timing measurement on hosted TEST;
+the targets above are therefore unverified until the full gate.

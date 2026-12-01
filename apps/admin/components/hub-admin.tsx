@@ -9,12 +9,18 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { roleLabels as roles, localPersonas, type LocalRole } from "@/lib/roles";
 import { isHubStaff, isContentStaff } from "@/lib/staff";
 import { request } from "./hub-request";
+import { useContentLocation } from "./content-operations-shared";
+import { ContentBuildings } from "./content-buildings";
+import type { ProjectContent } from "./project-content-workspace";
+import { appendMediaFiles, imageAndPdfUploadTypes, MediaUploadField } from "./media-upload-field";
+import type { UploadContext } from "../lib/upload-context";
+import { AssetFileLink } from "./private-assets";
 import { WritingFields, useWritingTranslations } from "./content-common";
 import { WritingAidError, type WritingAcceptance } from "@/lib/writing-aid";
 import { useHostedSession } from "./hosted-session";
 import { HubShell } from "./hub-shell";
 import { ProjectSourceReview, ProjectGroupSummary, SourceStatusFilter, type SourceReview, type ProjectGroupInfo } from "./project-source-review";
-import { ContentLabel, InlineTranslateButton, useFieldCatalog } from "./content-common";
+import { ContentLabel, errorMessage, InlineTranslateButton, useFieldCatalog, type ContentField } from "./content-common";
 import { ProjectDashboard } from "./project-dashboard";
 import { useListQuery, WorkspaceBack, projectHref } from "./workspace-navigation";
 import { ProjectComparison, projectChanges } from "./project-review";
@@ -23,7 +29,7 @@ import { ContentSource } from "./content-source";
 import { DemoFields } from "./demo-fields";
 import { ContentWorkflow } from "./content-workflow";
 import { workflowText } from "@/lib/content-workflow";
-import { ProjectAssets, type AssetBinding } from "./project-assets";
+import { Preview, ProjectAssets, RightsBadge, uploadAsset, type AssetBinding } from "./project-assets";
 import { ProjectFacilities, type Facilities } from "./project-facilities";
 import { CommercialTypes, type CommercialType } from "./commercial-types";
 import { BrandWorkspace, BrandRequestDialog, ProjectBrandCard, type Brand, type BrandSummary } from "./brand-admin";
@@ -215,7 +221,7 @@ function LoadingState() { return <div className="loading-state" role="status"><s
 function ErrorState({ message, retry }: { message: string; retry: () => void }) { return <div className="empty-state error-state" role="alert"><Icon name="alert" size={32} /><h2>ยังโหลดข้อมูลไม่ได้</h2><p>{message}</p><button className="button secondary" onClick={retry}>ลองอีกครั้ง</button></div>; }
 
 export function ProjectDetail({ projectId, role, onDirtyChange, embeddedTab, onRelatedEditingChange, onPendingChange, onEmbeddedTabChange, onRevealField, onWorkflowChanged }: { projectId: string; role: LocalRole; onDirtyChange: (dirty: boolean) => void; embeddedTab?: ProjectTab; onRelatedEditingChange?: (busy: boolean) => void; onPendingChange?: (pending: boolean) => void; onEmbeddedTabChange?: (tab: ProjectTab) => void; onRevealField?: (field: string) => void; onWorkflowChanged?: () => void }) {
-  const { catalog: contentCatalog } = useFieldCatalog();
+  const { catalog: contentCatalog, error: catalogError } = useFieldCatalog();
   const permissions = useHubPermissions();
   const [project, setProject] = useState<Project | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -234,24 +240,32 @@ export function ProjectDetail({ projectId, role, onDirtyChange, embeddedTab, onR
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const [modelAction, setModelAction] = useState<ModelAction | null>(null);
-  const [tab, setTab] = useState<ProjectTab>(embeddedTab ?? "content");
+  const modelLocation = useContentLocation(false, false);
+  const plansSelected = modelLocation.params.get("section") === "plans";
+  const planTarget = modelLocation.params.get("plan");
+  const linkedModelParam = modelLocation.params.get("model") ?? modelLocation.params.get("item");
+  const linkedModelAsset = modelLocation.params.get("asset");
+  const [tab, setTab] = useState<ProjectTab>(embeddedTab ?? (plansSelected || linkedModelParam ? "models" : "content"));
   useEffect(() => { if (embeddedTab) setTab(embeddedTab); }, [embeddedTab]);
   const [navigationTarget, setNavigationTarget] = useState<string | null>(null);
   const [mediaModelId, setMediaModelId] = useState("");
   const [commercialDirty, setCommercialDirty] = useState(false);
   const [facilitiesDirty, setFacilitiesDirty] = useState(false);
   const [modelDirty, setModelDirty] = useState(false);
+  const [plansEditing, setPlansEditing] = useState(false);
+  const [plansPending, setPlansPending] = useState(false);
+  const remDrawer = useRef<HTMLDetailsElement>(null);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof Draft, string>>>({});
   const [conflict, setConflict] = useState(false);
   const base = `v1/admin/projects/${encodeURIComponent(projectId)}`;
   const canEdit = permissions.can("projects", "edit");
   const writing = useWritingTranslations(`${base}/content`, project?.updated_at, canEdit && !!project && !!contentCatalog?.items.some(field => field.ai_writing_enabled));
   const dirty = Boolean(project && draft && JSON.stringify(draft) !== JSON.stringify(draftFrom(project)));
-  const relatedDirty = commercialDirty || facilitiesDirty || modelDirty;
+  const relatedDirty = commercialDirty || facilitiesDirty || modelDirty || plansEditing;
   const anyDirty = dirty || relatedDirty || mediaEditing || Boolean(workflowActive);
   useEffect(() => { onDirtyChange(anyDirty); return () => onDirtyChange(false); }, [anyDirty, onDirtyChange]);
   useEffect(() => { onRelatedEditingChange?.(relatedDirty || mediaEditing || saving || Boolean(workflowActive)); return () => onRelatedEditingChange?.(false); }, [relatedDirty, mediaEditing, saving, workflowActive, onRelatedEditingChange]);
-  useEffect(() => { onPendingChange?.(saving || mediaEditing || Boolean(workflowActive)); return () => onPendingChange?.(false); }, [saving, mediaEditing, workflowActive, onPendingChange]);
+  useEffect(() => { onPendingChange?.(saving || plansPending || mediaEditing || Boolean(workflowActive)); return () => onPendingChange?.(false); }, [saving, plansPending, mediaEditing, workflowActive, onPendingChange]);
 
   const load = useCallback(async () => {
     setLoading(true); setError(""); setConflict(false);
@@ -273,20 +287,39 @@ export function ProjectDetail({ projectId, role, onDirtyChange, embeddedTab, onR
   }, [loading, projectId]);
 
   useEffect(() => {
+    if (!project || tab !== "models" || plansSelected || (!linkedModelParam && !linkedModelAsset)) return;
+    const assetModel = project.assets?.find(asset => linkedModelAsset === asset.id || linkedModelAsset === asset.binding_id)?.public_model_id;
+    const model = project.models?.find(item => item.public_model_id === assetModel ||
+      linkedModelParam && [item.id, item.public_model_id, item.rem_model_id].includes(linkedModelParam));
+    if (model) {
+      setMediaModelId(model.public_model_id);
+      if (remDrawer.current) remDrawer.current.open = true;
+      setNavigationTarget(assetModel ? "model-media" : "models");
+    }
+  }, [linkedModelParam, linkedModelAsset, plansSelected, project?.public_project_id, tab, loading]);
+
+  useEffect(() => {
+    if (tab !== "models" || !plansSelected || (planTarget !== "floors" && planTarget !== "master")) return;
+    const target = document.getElementById(planTarget === "floors" ? "building-floor-plans" : "project-master-plans");
+    target?.scrollIntoView({ block: "start" });
+    target?.focus({ preventScroll: true });
+  }, [tab, plansSelected, planTarget, loading]);
+
+  useEffect(() => {
     if (!anyDirty) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [anyDirty]);
   useEffect(() => {
-    if (!navigationTarget) return;
+    if (!navigationTarget || plansSelected && tab === "models" && navigationTarget !== "models-panel") return;
     const target = document.getElementById(navigationTarget);
     const disclosure = target?.closest("details");
     if (disclosure) disclosure.open = true;
     target?.scrollIntoView({ block: navigationTarget.endsWith("-panel") ? "start" : "center" });
     target?.focus({ preventScroll: true });
     setNavigationTarget(null);
-  }, [tab, navigationTarget]);
+  }, [tab, plansSelected, navigationTarget]);
 
   function projectChangesForSave() {
     if (!project || !draft) return null;
@@ -332,10 +365,16 @@ export function ProjectDetail({ projectId, role, onDirtyChange, embeddedTab, onR
   }
 
   function goToTab(next: ProjectTab) {
-    if (workflowActive || mediaEditing) return;
+    if (workflowActive || mediaEditing || plansEditing || plansPending) return;
     setTab(next);
     onEmbeddedTabChange?.(next);
     setNavigationTarget(`${next}-panel`);
+  }
+
+  function chooseModelsSection(plans: boolean, target?: "floors" | "master") {
+    if (anyDirty || saving || plansPending) return;
+    modelLocation.navigate({ section: plans ? "plans" : null, plan: target ?? null, model: null, field: null,
+      unit_type: null, item: null, asset: null, building: null }, true);
   }
 
   function acceptMediaUpdate(data: Project) {
@@ -360,7 +399,10 @@ export function ProjectDetail({ projectId, role, onDirtyChange, embeddedTab, onR
     const anchor = missingAnchor(name);
     const asset = project?.assets?.find(item => name.split(".").includes(item.id));
     const linkedModel = project?.models?.find(model => name.split(".").some(part => part === model.id || part === model.public_model_id));
-    if (linkedModel || asset?.public_model_id) setMediaModelId(linkedModel?.public_model_id ?? asset!.public_model_id!);
+    if (linkedModel || asset?.public_model_id) {
+      setMediaModelId(linkedModel?.public_model_id ?? asset!.public_model_id!);
+      if (remDrawer.current) remDrawer.current.open = true;
+    }
     setTab(anchor.startsWith("facilities") ? "extra" : anchor === "models" || asset?.public_model_id ? "models" : anchor === "assets" ? "media" : "content");
     setNavigationTarget(asset?.public_model_id ? "model-media" : anchor === "source" ? "gold-project_id" : anchor);
     const modelField = name.split(".").at(-1);
@@ -428,7 +470,9 @@ export function ProjectDetail({ projectId, role, onDirtyChange, embeddedTab, onR
   });
   const confirmed = project.models?.filter(model => model.match_status === "CONFIRMED").length ?? 0;
   const sortedModels = [...(project.models ?? [])].sort((a, b) => a.rem_model_id.localeCompare(b.rem_model_id, "en", { numeric: true }));
-  const mediaModel = sortedModels.find(model => model.public_model_id === mediaModelId) ?? sortedModels[0];
+  const legacyModelIds = new Set(project.assets?.map(asset => asset.public_model_id).filter(Boolean));
+  const mediaModel = sortedModels.find(model => model.public_model_id === mediaModelId)
+    ?? sortedModels.find(model => legacyModelIds.has(model.public_model_id));
   const goldModelGroups = mediaModel ? project.gold_source?.model_groups?.filter(group => group.model_ids?.includes(mediaModel.rem_model_id)) ?? [] : [];
   const sourceWarnings = project.gold_source?.provenance.quality_warnings;
   const goldQualityWarnings = Array.isArray(sourceWarnings) ? sourceWarnings.filter((warning): warning is string => typeof warning === "string" && warning.trim().length > 0) : [];
@@ -487,9 +531,30 @@ export function ProjectDetail({ projectId, role, onDirtyChange, embeddedTab, onR
 
       </div>
       <div id="models-panel" role={embeddedTab ? "region" : "tabpanel"} tabIndex={-1} aria-label={embeddedTab ? "แบบบ้านและแบบห้อง" : undefined} aria-labelledby={embeddedTab ? undefined : "models-tab"} hidden={tab !== "models"}>
-        <section className="panel model-project-context"><div className="panel-body"><div><span className="section-chip">โครงการที่เลือก</span><h2>{project.public_name.th || project.source?.project_name_rem || "โครงการนี้"}</h2><p className="muted small-text">{project.source?.rem_project_id} · แบบทั้งหมดอยู่ภายใต้โครงการนี้</p></div><a className="button secondary" href="/" onClick={event => { if (anyDirty && !window.confirm("มีข้อมูลโครงการที่ยังไม่ได้บันทึก ต้องการทิ้งการแก้ไขและเปลี่ยนโครงการหรือไม่?")) event.preventDefault(); }}>เปลี่ยนโครงการ</a></div></section>
-
-
+        <nav className="content-tabs ct-model-tabs" aria-label="หมวดแบบที่อยู่อาศัย">
+          <button type="button" aria-current={!plansSelected ? "page" : undefined} aria-controls="commercial-models-panel"
+            disabled={plansSelected && (anyDirty || saving || plansPending)} onClick={() => { if (plansSelected) chooseModelsSection(false); }}>
+            แบบบ้าน / แบบห้องที่ขาย
+          </button>
+          <button type="button" aria-current={plansSelected ? "page" : undefined} aria-controls="project-plans-panel"
+            disabled={!plansSelected && (anyDirty || saving || plansPending)} onClick={() => { if (!plansSelected) chooseModelsSection(true); }}>
+            ผังโครงการ & ผังชั้นอาคาร
+          </button>
+        </nav>
+        <div id="project-plans-panel" hidden={!plansSelected}>
+          {tab === "models" && plansSelected && <ProjectPlans key={project.public_project_id} project={project}
+            fields={contentCatalog?.items} catalogError={catalogError} canEdit={canEdit}
+            disabled={dirty || commercialDirty || facilitiesDirty || modelDirty || saving || mediaEditing || workflowActive}
+            onEditingChange={setPlansEditing} onPendingChange={setPlansPending}
+            onProjectChanged={acceptMediaUpdate} onWorkflowChanged={onWorkflowChanged} />}
+        </div>
+        <div id="commercial-models-panel" hidden={plansSelected}>
+          {tab === "models" && !plansSelected && <CommercialTypes project={project} role={role}
+            disabled={dirty || facilitiesDirty || modelDirty || saving || mediaEditing || workflowActive}
+            onDirtyChange={setCommercialDirty} onProjectChanged={acceptMediaUpdate}
+            onOpenPlans={target => chooseModelsSection(true, target)} />}
+          <details className="ct-rem-reference" ref={remDrawer}>
+            <summary>ข้อมูลอ้างอิงรหัสแบบดิบจาก REM ({sortedModels.length} รหัส)</summary>
     <section className="panel" id="models" tabIndex={-1}><div className="panel-heading"><div><span className="section-chip">ข้อมูลอ้างอิง</span><h2>รายละเอียดรหัสแบบ REM</h2><p>{canEdit ? "คลิกแถวเพื่อแก้ไขรายละเอียด ตรวจการจับคู่ และเตรียมแปลนก่อนเผยแพร่" : "คลิกแถวเพื่อตรวจรายละเอียดและแปลน"}</p></div><span className="count">{project.models?.length ?? 0}</span></div><div className="panel-body">
       {canEdit && <><button className="button secondary" disabled={anyDirty || saving} onClick={() => setModelAction({ type: "add" })}>เลือกแบบเพิ่มเติมจากต้นทาง</button>{dirty && <p className="field-help">บันทึกข้อมูลโครงการก่อนจัดการแบบที่อยู่อาศัย</p>}</>}
       {Boolean(sortedModels.length) && <div className="table-scroll"><table className="rem-model-table"><caption className="sr-only">แบบบ้านจาก REM</caption><thead><tr><th>ชื่อแบบ</th><th>ModelID</th><th>ยืนยัน</th><th>ข้อมูลครบ</th><th>แปลน</th></tr></thead><tbody>{sortedModels.map(model => <tr key={model.public_model_id} data-model-id={model.public_model_id} aria-selected={mediaModel?.public_model_id === model.public_model_id} onClick={() => { if (modelDirty || saving || workflowActive || mediaEditing) return; setMediaModelId(model.public_model_id); setModelAction(canEdit && !anyDirty ? { type: "edit", model } : null); }}><td><button className="button text-button" disabled={modelDirty || saving || Boolean(workflowActive) || mediaEditing}>{model.public_name.th || model.model_name_rem}</button></td><td>{model.rem_model_id}</td><td>{matchLabels[model.match_status]}</td><td>{model.public_name.th?.trim() && model.bedrooms != null && model.bathrooms != null && (model.usable_area_sqm ?? 0) > 0 ? "✓" : "ยังขาด"}</td><td>{project.assets?.filter(asset => asset.public_model_id === model.public_model_id && ["floor_plan", "structural_plan"].includes(asset.asset_role)).length ?? 0}</td></tr>)}</tbody></table></div>}
@@ -510,9 +575,17 @@ export function ProjectDetail({ projectId, role, onDirtyChange, embeddedTab, onR
       </article>)}
     </div></section>
 
-        {mediaModel && <div id="model-media" className="model-media" tabIndex={-1}><div className="model-media-context"><span className="section-chip">สื่อของแบบที่เลือก</span><h2>{mediaModel.public_name.th || mediaModel.rem_model_id} · {project.source?.rem_project_id}</h2><p className="field-help">ไฟล์ผูกกับโครงการและรหัสแบบนี้ หากมีแปลนต่างกันตามอาคารหรือชั้น ให้ระบุอาคารและชั้นในคำอธิบายไฟล์ การกำหนดขอบเขตอาคาร/ชั้นแบบโครงสร้างจะเพิ่มภายหลัง</p></div><ProjectAssets key={mediaModel.public_model_id} project={project} model={{ public_model_id: mediaModel.public_model_id, name: mediaModel.public_name.th || mediaModel.rem_model_id }} role={role} disabled={relatedDirty || saving || workflowActive || projectMediaEditing} unsavedProjectDetails={dirty} onProjectChanged={acceptMediaUpdate} {...{ onEditingChange: setModelMediaEditing }} /></div>}
-        <p className="read-only-note">แบบที่ทีมการตลาดจัดเตรียมสำหรับหน้าเว็บไซต์</p>
-        <CommercialTypes project={project} role={role} disabled={dirty || facilitiesDirty || saving || mediaEditing || Boolean(workflowActive)} onDirtyChange={setCommercialDirty} onProjectChanged={data => { setProject(data); setDraft(draftFrom(data)); setDraftUpdatedAt(data.updated_at); onWorkflowChanged?.(); }} />
+        {tab === "models" && !plansSelected && mediaModel && <div id="model-media" className="model-media" tabIndex={-1}>
+          <div className="model-media-context"><h3>สื่ออ้างอิง REM · {mediaModel.public_name.th || mediaModel.rem_model_id}</h3>
+            <p className="field-help">เพิ่มรูปและแปลนที่ใช้สื่อสารกับลูกค้าในแบบบ้าน / แบบห้องที่ขาย ส่วนนี้ใช้กับสื่ออ้างอิงของรหัส REM</p>
+          </div>
+          <ProjectAssets key={mediaModel.public_model_id} project={project}
+            model={{ public_model_id: mediaModel.public_model_id, name: mediaModel.public_name.th || mediaModel.rem_model_id }} role={role}
+            disabled={relatedDirty || saving || workflowActive || projectMediaEditing} unsavedProjectDetails={dirty}
+            onProjectChanged={acceptMediaUpdate} onEditingChange={setModelMediaEditing} />
+        </div>}
+          </details>
+        </div>
       </div>
       <div id="extra-panel" role={embeddedTab ? "region" : "tabpanel"} tabIndex={-1} aria-label={embeddedTab ? "SEO และหลักฐานเว็บเดิม" : undefined} aria-labelledby={embeddedTab ? undefined : "extra-tab"} hidden={tab !== "extra"}>
         <p className="read-only-note">ข้อมูลเสริมเป็นทางเลือก ไม่กีดกันการเผยแพร่</p>
@@ -542,6 +615,112 @@ export function ProjectDetail({ projectId, role, onDirtyChange, embeddedTab, onR
       </div>}
     </div>
     {modelAction && modelAction.type !== "edit" && <ModelDialog action={modelAction} project={project} onDirtyChange={setModelDirty} onCancel={() => setModelAction(null)} onSaved={data => { setProject(data); setDraft(draftFrom(data)); setDraftUpdatedAt(data.updated_at); onWorkflowChanged?.(); setModelAction(null); setNotice("บันทึกข้อมูลแบบแล้ว กรุณาตรวจความพร้อมก่อนเผยแพร่"); }} onReload={() => { setModelAction(null); void load(); }} />}
+  </div>;
+}
+
+function ProjectPlans({ project, fields, catalogError, canEdit, disabled, onProjectChanged, onEditingChange, onPendingChange, onWorkflowChanged }: {
+  project: Project; fields?: ContentField[]; catalogError: string; canEdit: boolean; disabled: boolean;
+  onProjectChanged: (project: Project) => void; onEditingChange: (editing: boolean) => void;
+  onPendingChange: (pending: boolean) => void; onWorkflowChanged?: () => void;
+}) {
+  const base = `v1/admin/projects/${encodeURIComponent(project.public_project_id)}`;
+  const [content, setContent] = useState<ProjectContent>();
+  const [contentError, setContentError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const [files, setFiles] = useState<File[]>([]);
+  const [alt, setAlt] = useState("");
+  const [buildingsEditing, setBuildingsEditing] = useState(false);
+  const [busy, setBusy] = useState(false), [waiting, setWaiting] = useState(false);
+  const [error, setError] = useState(""), [notice, setNotice] = useState("");
+  const context: UploadContext = { v: 1, kind: "project", ref: project.public_project_id, category: "master_plan", purpose: "master_plan" };
+  const plans = (project.assets ?? []).filter(asset => asset.asset_role === "master_plan" && !asset.public_model_id);
+  const editing = busy || buildingsEditing || files.length > 0 || Boolean(alt.trim());
+  useEffect(() => { onEditingChange(editing); }, [editing, onEditingChange]);
+  useEffect(() => () => onEditingChange(false), [onEditingChange]);
+  useEffect(() => { onPendingChange(busy); return () => onPendingChange(false); }, [busy, onPendingChange]);
+
+  useEffect(() => {
+    let active = true;
+    setContentError("");
+    request<ProjectContent>(base + "/content").then(value => { if (active) setContent(value); })
+      .catch(cause => { if (active) setContentError(errorMessage(cause)); });
+    return () => { active = false; };
+  }, [base, retry]);
+
+  async function buildingsChanged() {
+    setContent(await request<ProjectContent>(base + "/content"));
+    onWorkflowChanged?.();
+  }
+
+  async function upload(event: FormEvent) {
+    event.preventDefault();
+    if (disabled || !canEdit || busy || buildingsEditing || !files.length) return;
+    setBusy(true); setError(""); setNotice("");
+    let current = project;
+    let completed = 0;
+    try {
+      for (const file of files) {
+        const { asset } = await uploadAsset(file, context, setWaiting);
+        if (!current.assets?.some(binding => binding.id === asset.id && binding.asset_role === "master_plan" && !binding.public_model_id)) {
+          current = await request<Project>(base + "/assets", "POST", {
+            updated_at: current.updated_at, asset_id: asset.id, asset_role: "master_plan",
+            alt_text: { th: alt.trim() || `ผังโครงการ ${file.name.replace(/\.[^.]+$/, "").slice(0, 950)}` },
+          });
+          onProjectChanged(current);
+        }
+        completed++;
+        setFiles(files.slice(completed));
+      }
+      setAlt("");
+      setNotice(`จัดเก็บผังโครงการ ${completed} ไฟล์แล้ว`);
+    } catch (cause) {
+      setError(`${errorMessage(cause)} · ไฟล์ที่เหลือยังอยู่ในคิว`);
+      // Refresh the revision and reconcile a binding if its response was lost.
+      try { onProjectChanged(await request<Project>(base)); }
+      catch { /* Keep the queue and show the original error. */ }
+    } finally {
+      setBusy(false); setWaiting(false);
+    }
+  }
+
+  return <div className="ct-project-plans">
+    <section className="panel" id="project-master-plans" tabIndex={-1}>
+      <div className="panel-heading"><h2>ผังโครงการ / ผังหมู่บ้าน</h2></div>
+      <div className="panel-body">
+        {plans.length ? <div className="content-card-list">{plans.map(asset => <article className="content-card" key={asset.binding_id}
+          data-workspace-item={asset.binding_id} data-workspace-asset={asset.id} tabIndex={-1}>
+          <Preview asset={asset} alt={asset.alt_text?.th} />
+          <strong>{asset.original_filename}</strong>
+          <RightsBadge status={asset.rights_status} from={asset.asset_effective_from} to={asset.asset_effective_to} />
+          <AssetFileLink asset={asset}>เปิดไฟล์ผังโครงการ</AssetFileLink>
+        </article>)}</div> : <p className="field-help">ยังไม่มีผังโครงการ</p>}
+        {canEdit && <form className="ct-master-upload" onSubmit={upload}>
+          <label className="form-field">คำอธิบายผัง (ถ้ามี)
+            <input value={alt} maxLength={1000} disabled={disabled || buildingsEditing || busy} onChange={event => setAlt(event.target.value)} />
+          </label>
+          <MediaUploadField mode="multiple" label="เพิ่มไฟล์ผังโครงการ" context={context} accept={imageAndPdfUploadTypes}
+            files={files} busy={busy} waiting={waiting} disabled={disabled || buildingsEditing} error={error}
+            result={notice && <p className="notice success" role="status">{notice}</p>}
+            onFiles={next => { setFiles(previous => appendMediaFiles(previous, next)); setError(""); setNotice(""); }}
+            onRemoveFile={index => setFiles(previous => previous.filter((_, position) => position !== index))} />
+          {(files.length > 0 || alt.trim()) && <div className="ct-actions">
+            <button className="button primary" type="submit" disabled={disabled || buildingsEditing || busy || !files.length}>อัปโหลดและผูกผังโครงการ</button>
+            <button className="button secondary" type="button" disabled={busy} onClick={() => { setFiles([]); setAlt(""); setError(""); }}>ล้างรายการ</button>
+          </div>}
+        </form>}
+      </div>
+    </section>
+    <section className="panel" id="building-floor-plans" tabIndex={-1}>
+      <div className="panel-heading"><h2>ผังชั้นอาคาร</h2></div>
+      <div className="panel-body" inert={disabled || busy || files.length > 0 || Boolean(alt.trim())}>
+        {contentError || catalogError ? <p className="notice error" role="alert">{contentError || catalogError}
+          {contentError && <button type="button" className="button secondary" onClick={() => setRetry(value => value + 1)}>ลองโหลดอาคารอีกครั้ง</button>}
+        </p> : content && fields ? <ContentBuildings projectId={project.public_project_id} projectRowId={project.id}
+          items={content.buildings ?? []} remBuildings={content.rem?.buildings ?? []} remAsOf={content.rem?.as_of}
+          fields={fields} canEdit={canEdit} onChanged={buildingsChanged} onEditingChange={setBuildingsEditing} />
+        : <p role="status">กำลังโหลดอาคารและผังชั้น…</p>}
+      </div>
+    </section>
   </div>;
 }
 

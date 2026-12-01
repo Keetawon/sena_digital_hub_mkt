@@ -1,4 +1,5 @@
 "use client";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useHubPermissions } from "./accounts";
 import { capabilityKey } from "@/lib/hub-permissions";
@@ -35,10 +36,18 @@ function emptyRow(kind: Kind): AmenityRow {
 
 export function ProjectAmenities({ projectId, tab, fields, onChanged, onEditingChange }: { projectId: string; tab: "facilities" | "features" | "places"; fields: ContentField[]; onChanged: () => Promise<void>; onEditingChange: (value: boolean) => void }) {
   const permissions = useHubPermissions(), permissionKey = capabilityKey(permissions.account), identity = permissions.account?.id;
+  const requestedFacility = useSearchParams().get("facility");
   const canView = permissions.can("projects"), canEdit = permissions.can("projects", "edit"), canApprove = permissions.can("projects", "approve");
   const [data, setData] = useState<Workspace | null>(null), [editing, setEditing] = useState<{ kind: Kind; row: AmenityRow } | null>(null), [photos, setPhotos] = useState<string | null>(null);
   const [busy, setBusy] = useState(false), [childDirty, setChildDirty] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
   const form = useRef<HTMLFormElement>(null);
+  const facilityPhotoIds = new Map<string, Set<string>>();
+  for (const link of data?.media?.links ?? []) {
+    if (link.target_type !== "facility") continue;
+    const ids = facilityPhotoIds.get(link.target_key) ?? new Set<string>();
+    ids.add(link.asset_id);
+    facilityPhotoIds.set(link.target_key, ids);
+  }
   const withdrawalId = useId();
   const [withdrawal, setWithdrawal] = useState<AmenityRow | null>(null), [withdrawalReason, setWithdrawalReason] = useState("");
   const [workflowOwners, setWorkflowOwners] = useState<Set<string>>(() => new Set());
@@ -51,6 +60,10 @@ export function ProjectAmenities({ projectId, tab, fields, onChanged, onEditingC
     if (canView) request<Workspace>(base).then(value => { if (active) setData(value); }).catch(e => { if (active) setError(errorMessage(e)); });
     return () => { active = false; };
   }, [base, permissionKey, identity, canView]);
+  useEffect(() => {
+    if (tab !== "facilities" || !requestedFacility || childDirty) return;
+    if (data?.facilities.some(item => item.code === requestedFacility && ["present", "planned"].includes(String(item.status)))) setPhotos(requestedFacility);
+  }, [tab, requestedFacility, data?.project.id]);
   useEffect(() => { onEditingChange(Boolean(editing || withdrawal) || busy || childDirty || workflowBusy);return () => onEditingChange(false); }, [editing, withdrawal, busy, childDirty, workflowBusy, onEditingChange]);
   function edit(kind: Kind, row?: AmenityRow) { if (!canEdit || busy || workflowBusy || childDirty) return; setEditing({ kind, row: structuredClone(row ?? emptyRow(kind)) });setPhotos(null);setError("");setNotice(""); }
   function change(key: string, value: unknown) { setEditing(current => {
@@ -109,7 +122,7 @@ export function ProjectAmenities({ projectId, tab, fields, onChanged, onEditingC
             <h3>{String(row.name_th)}</h3><AmenitySelect {...props} name="status" choices={presence} required />
             <AmenityText {...props} name="display_name" /><AmenityText {...props} name="description" />
             <AmenityText {...props} name="location_label" /><AmenityNumber {...props} name="size_sqm" min={0.01} max={10000000} /><AmenityText {...props} name="opening_hours" />
-            <AmenityField entity={entity} name="applies_to_project_ids" fields={fields}><select id="c4-facility-applies_to_project_ids" multiple value={(row.applies_to_project_ids ?? []) as string[]} onChange={e => change("applies_to_project_ids", Array.from(e.target.selectedOptions, option => option.value))}>{data.phases.map(p => <option key={p.id} value={p.id}>{p.name} · {p.id}</option>)}</select></AmenityField>
+            <AmenityField entity={entity} name="applies_to_project_ids" fields={fields}><select id="c4-facility-applies_to_project_ids" multiple value={(row.applies_to_project_ids ?? []) as string[]} aria-describedby="facility-shared-phases-hint" onChange={e => change("applies_to_project_ids", Array.from(e.target.selectedOptions, option => option.value))}>{data.phases.map(p => <option key={p.id} value={p.id}>{p.name} · {p.id}</option>)}</select><p id="facility-shared-phases-hint" className="field-help">เลือกเฟสที่ใช้ส่วนกลางนี้ร่วมกันได้ ไม่ต้องอัปโหลดซ้ำในแต่ละเฟส</p></AmenityField>
             {row.status === "planned" && <AmenityDate {...props} name="expected_open_date" />}
           </>}
           {editing.kind === "features" && <>
@@ -143,7 +156,13 @@ export function ProjectAmenities({ projectId, tab, fields, onChanged, onEditingC
       </section>}
       {(tab === "features" ? ["features", "solar"] as Kind[] : [tab]).map(kind => <section className="content-section" key={kind}><div className="content-toolbar"><h2>{titles[kind]}</h2>{kind !== "facilities" && canEdit && <button className="button secondary" disabled={disabled} onClick={() => edit(kind)}>เพิ่ม{titles[kind]}</button>}</div>
         {kind === "facilities" && <p>ค่าว่างหรือยังไม่ตอบคือ “ยังไม่ทราบ” ส่วนกลางที่อยู่ในแผนยังไม่ถือว่าเปิดใช้งาน</p>}
-        {!data[kind].length && <p>ยังไม่มีรายการ</p>}<div className="content-card-list">{data[kind].map(item => <article className="content-card" key={item.id ?? item.code} data-workspace-item={String(item.id ?? item.code)} tabIndex={-1}><h3 className="content-label">{kind === "facilities" && <FacilityIcon code={String(item.icon_code)} />}{name(item, kind)}</h3>
+        {!data[kind].length && <p>ยังไม่มีรายการ</p>}<div className="content-card-list">{data[kind].map(item => <article className="content-card" key={item.id ?? item.code} data-workspace-item={String(item.id ?? item.code)} tabIndex={-1}><header className="content-toolbar"><h3 className="content-label">{kind === "facilities" && <FacilityIcon code={String(item.icon_code)} />}{name(item, kind)}</h3>
+          {kind === "facilities" && <div className="content-actions">
+            <span className="km-phase-badge">รูปส่วนกลาง {facilityPhotoIds.get(item.code ?? "")?.size ?? 0} ภาพ</span>
+            {["present", "planned"].includes(String(item.status)) && <button type="button" className="button secondary"
+              disabled={disabled} aria-expanded={photos === item.code} onClick={() => setPhotos(photos === item.code ? null : item.code!)}
+              >{photos === item.code ? "ซ่อนภาพส่วนกลาง" : "จัดการภาพส่วนกลาง"}</button>}
+          </div>}</header>
           {kind === "facilities" && <p className="field-help">{facilityGroups[String(item.group_code)] ?? String(item.group_code)}</p>}
           {kind === "facilities" && <WritingFields field={fields.find(field => field.field_key === "facility.description")} fields={fields} translations={data.translations}
             ownerType="facility" ownerKey={`${data.project.id}:${item.code}`} value={editing?.kind === "facilities" && editing.row.code === item.code ? localized(editing.row, "description") : localized(item, "description")}
@@ -159,7 +178,7 @@ export function ProjectAmenities({ projectId, tab, fields, onChanged, onEditingC
           {kind === "solar" && <><dl className="c4-summary"><div><dt>กำลังระบบ</dt><dd>{String(item.system_kw)} kW</dd></div><div><dt>ค่าไฟก่อน / หลัง</dt><dd>{String(item.bill_before)} / {String(item.bill_after)} บาท</dd></div><div><dt>สัดส่วนประหยัดที่กรอก</dt><dd>{String(item.saving_pct)}%</dd></div></dl><p>{localized(item, "usage_profile").th}</p><p>{localized(item, "assumptions").th}</p><p>แหล่งข้อมูล: {localized(item, "source_note").th}</p></>}
           {kind === "places" && <><p>{item.distance_m == null ? "ยังไม่ทราบระยะทาง" : `${item.distance_m} เมตร · ${item.distance_method === "road" ? "ตามถนน" : "เส้นตรง"}`}</p><p>ข้อมูล ณ {String(item.as_of)} · {item.show_on_web ? "เลือกให้แสดงบนเว็บเมื่อเผยแพร่" : "ไม่แสดงบนเว็บ"}</p></>}
           <div className="content-actions">{canEdit && (kind !== "solar" || item.state === "draft") && <button className="button secondary" disabled={disabled} onClick={() => edit(kind, item)}>แก้ไข {name(item, kind)}</button>}
-            {kind === "facilities" && ['present', 'planned'].includes(String(item.status)) && <button className="button secondary" disabled={disabled} aria-expanded={photos === item.code} onClick={() => setPhotos(photos === item.code ? null : item.code!)}>ภาพ {name(item, kind)}</button>}
+
             {kind === "solar" && canApprove && item.state === "approved" && <button className="button secondary" disabled={disabled} onClick={() => { setWithdrawal(item); setWithdrawalReason(""); setError(""); }}>ถอนสถานการณ์</button>}
           </div>{!editing && <ContentWorkflow target={workflowTarget(kind, item)} label={name(item, kind)} revision={item.revision} disabled={busy || childDirty || workflowOwners.size > 0 && !workflowOwners.has(kind + ":" + (item.code ?? item.id))} onEditingChange={value => workflowEditing(kind + ":" + (item.code ?? item.id), value)} onChanged={reload} onReload={reload} />}{kind === "facilities" && photos === item.code && <FacilityPhotos projectId={projectId} code={item.code!} media={data.media} fields={fields} canEdit={canEdit && !busy && !workflowBusy} onChanged={reload} onEditingChange={setChildDirty} />}
         </article>)}</div>

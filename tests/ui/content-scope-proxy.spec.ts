@@ -119,6 +119,8 @@ for (const change of ['scope', 'capability', 'suspend', 'identity', 'expiry', 'u
     const result = await response.json();
     expect(result.error.invalidate_access).toBe(true);
     expect(JSON.stringify(result)).not.toContain(privateText);
+    // The synthetic upstream carries no serving fingerprint (X-Hub-Authority-Key), so the
+    // proxy keeps a baseline live read before the held body and a second one after it.
     expect(fixture.state.meReads).toBe(2);
   });
 }
@@ -167,11 +169,71 @@ test('shared request helper sends only explicit content-free invalidation and st
   expect(fixture.state.invalidations).toBe(1);
 });
 
-test('expired starting authority denies before fetching any private resource', async () => {
+test('expired starting authority denies delivery of any private resource', async () => {
   const fixture = harness();
   fixture.state.account.content_scope!.expires_at = new Date(fixture.state.now).toISOString();
+  const response = await fixture.call('v1/admin/projects/PROJECT-A');
+  // Without a serving fingerprint the proxy reads live authority once before the body
+  // is accepted; FastAPI itself denies scoped reads, and the proxy discards the body.
+  expect(response.status).toBe(403);
+  expect(JSON.stringify(await response.json())).not.toContain(privateText);
+  expect(fixture.state.contentReads).toBe(1);
+  expect(fixture.state.meReads).toBe(1);
+});
+
+test('served authority fingerprint delivers a private GET without any live account read', async () => {
+  const fixture = harness();
+  fixture.state.resource = () => Response.json({ data: { text: privateText } }, { headers: {
+    'X-Hub-Authority-Key': 'a'.repeat(64), 'X-Hub-Authority-Expires': new Date(fixture.state.now + 3_600_000).toISOString() } });
+  const response = await fixture.call('v1/admin/projects/PROJECT-A');
+  expect(response.status).toBe(200);
+  expect((await response.json()).data.text).toBe(privateText);
+  expect(fixture.state.contentReads).toBe(1);
+  expect(fixture.state.meReads).toBe(0);
+});
+
+test('served authority fingerprint whose scope deadline passed discards the private body', async () => {
+  const fixture = harness();
+  const headers = { 'X-Hub-Authority-Key': 'b'.repeat(64), 'X-Hub-Authority-Expires': new Date(fixture.state.now + 1_000).toISOString() };
+  const body = delayedBody('application/json', JSON.stringify({ data: { text: privateText } }));
+  fixture.state.resource = () => new Response(body.response.body, { headers });
+  const pending = fixture.call('v1/admin/projects/PROJECT-A');
+  await fixture.fetched;
+  fixture.state.now += 1_000;
+  body.release();
+  const response = await pending;
+  expect(response.status).toBe(403);
+  const result = await response.json();
+  expect(result.error.invalidate_access).toBe(true);
+  expect(JSON.stringify(result)).not.toContain(privateText);
+  expect(fixture.state.meReads).toBe(0);
+});
+
+test('a malformed or missing serving fingerprint falls back to both live authority reads', async () => {
+  for (const key of ['', 'not-a-fingerprint', 'f'.repeat(63)]) {
+    const fixture = harness();
+    fixture.state.resource = () => Response.json({ data: { text: privateText } }, { headers: key ? { 'X-Hub-Authority-Key': key } : {} });
+    expect((await fixture.call('v1/admin/projects/PROJECT-A')).status).toBe(200);
+    expect(fixture.state.meReads).toBe(2);
+  }
+});
+
+test('upstream denial with a serving fingerprint still invalidates only on live authority loss', async () => {
+  const fixture = harness();
+  fixture.state.resource = () => Response.json({ error: { code: 'account_inactive' } }, { status: 403, headers: { 'X-Hub-Authority-Key': 'd'.repeat(64) } });
+  // An unchanged active account keeps the ordinary object-level 403 (not promoted).
   expect((await fixture.call('v1/admin/projects/PROJECT-A')).status).toBe(403);
-  expect(fixture.state.contentReads).toBe(0);
+  fixture.state.account.status = 'SUSPENDED';
+  const response = await fixture.call('v1/admin/projects/PROJECT-A');
+  expect(response.status).toBe(403);
+  expect((await response.json()).error).toEqual({ code: 'content_authority_changed', message: expect.any(String), invalidate_access: true });
+});
+
+test('writes keep both live authority reads even when the upstream carries a fingerprint', async () => {
+  const fixture = harness();
+  fixture.state.resource = () => Response.json({ data: { ok: true } }, { headers: { 'X-Hub-Authority-Key': 'e'.repeat(64) } });
+  expect((await fixture.call('v1/admin/projects/PROJECT-A', 'PATCH', { public_name: { th: 'Synthetic' } })).status).toBe(200);
+  expect(fixture.state.meReads).toBe(2);
 });
 
 test('H1 private authentication loss during the resource request invalidates cached source', async () => {
