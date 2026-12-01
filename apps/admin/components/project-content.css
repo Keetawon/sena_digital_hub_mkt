@@ -8,7 +8,7 @@
 .content-toolbar, .content-actions, .content-tabs { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
 .content-label { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
 .inline-translation { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .5rem; min-width: 0; }
-.bilingual-label-header, .bilingual-english-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem .5rem; min-height: 44px; margin-bottom: .35rem; }
+.bilingual-label-header, .bilingual-english-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem .5rem; min-height: 44px; margin-bottom: .4rem; align-self: end; }
 .form-field .bilingual-label-header label,
 .form-field .bilingual-english-header label,
 .bilingual-label-header label,
@@ -27,12 +27,10 @@
 .content-input textarea, .form-field textarea { resize: vertical; field-sizing: content; overflow-wrap: anywhere; min-height: 44px; }
 .content-input input:read-only, .content-input input:disabled, .content-input textarea:read-only, .content-input textarea:disabled { background: var(--canvas); }
 .content-bilingual, .content-two-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: stretch; }
+.content-bilingual { grid-template-rows: auto minmax(0, 1fr); row-gap: 0; margin-bottom: 1rem; }
 .content-bilingual > .content-input,
 .content-bilingual > .content-field,
-.content-bilingual > .form-field { display: grid; grid-template-rows: auto minmax(0, 1fr); align-content: stretch; margin-bottom: 0; gap: 0; }
-.content-bilingual > .content-input > textarea,
-.content-bilingual > .content-field > textarea,
-.content-bilingual > .form-field > textarea { height: 100%; }
+.content-bilingual > .form-field { display: grid; grid-row: span 2; grid-template-rows: subgrid; align-content: stretch; margin-bottom: 0; gap: 0; }
 .content-bilingual > .content-input > input,
 .content-bilingual > .content-field > input,
 .content-bilingual > .form-field > input { align-self: start; }
@@ -86,6 +84,10 @@
   .content-header, .content-section { padding: 1rem; border-radius: .75rem; }
   .content-header h1 { font-size: 1.35rem; }
   .content-bilingual, .content-two-columns { grid-template-columns: minmax(0, 1fr); }
+  .content-bilingual { grid-template-rows: auto; row-gap: 1rem; }
+  .content-bilingual > .content-input,
+  .content-bilingual > .content-field,
+  .content-bilingual > .form-field { grid-row: auto; grid-template-rows: auto auto; }
   .content-card { padding: 1rem; }
   .content-card dl > div { grid-template-columns: minmax(0, 1fr); gap: .2rem; }
   .content-tabs { gap: .3rem; }

@@ -19,6 +19,7 @@
 .ct-fields, .ct-binding-form fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .ct-fields { display: grid; gap: 18px; }
 .ct-field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.ct-field-grid.content-bilingual { row-gap: 0; margin-bottom: 0; }
 .ct-number-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
 .ct-field-grid > *, .ct-number-grid > * { min-width: 0; }
 .ct-fields input, .ct-fields textarea, .ct-fields select, .ct-binding-form input, .ct-binding-form textarea, .ct-binding-form select { width: 100%; }

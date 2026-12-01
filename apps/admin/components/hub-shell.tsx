@@ -72,6 +72,16 @@ export function HubShell({ section, roleLabel, toolbar, children, registry = fal
     if (typeof document === "undefined") return;
     const fitTextarea = (el: HTMLTextAreaElement) => {
       if (el.dataset.noAutogrow === "true") return;
+      const pairBox = el.closest(".content-bilingual");
+      if (pairBox) {
+        const pair = Array.from(pairBox.querySelectorAll<HTMLTextAreaElement>("textarea")).filter(item => item.dataset.noAutogrow !== "true");
+        if (pair.length === 2 && Math.abs(pair[0].getBoundingClientRect().left - pair[1].getBoundingClientRect().left) > 8) {
+          for (const item of pair) item.style.height = "auto";
+          const next = Math.max(...pair.map(item => item.scrollHeight + 2), 44);
+          for (const item of pair) item.style.height = `${next}px`;
+          return;
+        }
+      }
       el.style.height = "auto";
       const next = Math.max(el.scrollHeight + 2, 44);
       el.style.height = `${next}px`;

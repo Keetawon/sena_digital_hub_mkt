@@ -2,7 +2,10 @@
 .media-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 20px; margin-block: 20px; }
 .media-card { min-width: 0; border: 1px solid var(--line); border-radius: 12px; padding: 16px; background: var(--surface); display: flex; flex-direction: column; gap: 12px; overflow-wrap: anywhere; }
 .media-card h3, .media-card p { margin: 0; }
-.media-card .content-bilingual { grid-template-columns: minmax(0, 1fr); }
+.media-card .content-bilingual { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; row-gap: 1rem; }
+.media-card .content-bilingual > .content-input,
+.media-card .content-bilingual > .content-field,
+.media-card .content-bilingual > .form-field { grid-row: auto; grid-template-rows: auto auto; }
 .media-fields { display: grid; gap: 14px; min-width: 0; }
 .media-workspace fieldset { min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 14px; margin-block: 12px; }
 .media-workspace legend { padding-inline: 6px; font-weight: 600; }
