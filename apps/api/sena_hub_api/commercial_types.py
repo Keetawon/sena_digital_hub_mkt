@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import Depends, Request
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from .auth import Actor
+from .auth import Actor, failure
 
 
 Locale = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$")]
@@ -109,6 +109,15 @@ def register_commercial_routes(app, admin, writer, database, detail, require_loc
     """Use the existing authentication, transaction and file-storage boundaries."""
     prefix = "/v1/admin/projects/{public_id}/commercial-types"
 
+    async def project_uuid(connection, public_id: str) -> UUID:
+        row_id = await connection.fetchval(
+            "SELECT id FROM hub.projects WHERE public_project_id = $1 AND deleted_at IS NULL",
+            public_id,
+        )
+        if row_id is None:
+            raise failure(404, "not_found", "ไม่พบโครงการที่มีสิทธิ์เข้าถึง")
+        return row_id
+
     @app.get(prefix)
     async def list_types(public_id: str, request: Request, actor: Actor = Depends(admin)):
         async with database(request, actor) as connection:
@@ -117,9 +126,9 @@ def register_commercial_routes(app, admin, writer, database, detail, require_loc
     @app.post(prefix)
     async def create_set(public_id: str, body: CreateCommercialSet, request: Request, actor: Actor = Depends(writer)):
         async with database(request, actor) as connection:
-            current = await detail(connection, public_id)
+            target_id = await project_uuid(connection, public_id)
             return {"data": await connection.fetchval(
-                "SELECT hub.create_commercial_types($1, $2, $3)", UUID(current["id"]),
+                "SELECT hub.create_commercial_types($1, $2, $3)", target_id,
                 [item.model_dump(mode="json", exclude_unset=True) for item in body.types], body.updated_at,
             )}
 
@@ -127,9 +136,9 @@ def register_commercial_routes(app, admin, writer, database, detail, require_loc
     async def edit_type(public_id: str, commercial_id: str, body: PatchCommercialType, request: Request,
                         actor: Actor = Depends(writer)):
         async with database(request, actor) as connection:
-            current = await detail(connection, public_id)
+            target_id = await project_uuid(connection, public_id)
             return {"data": await connection.fetchval(
-                "SELECT hub.update_commercial_type($1, $2, $3, $4)", UUID(current["id"]), commercial_id,
+                "SELECT hub.update_commercial_type($1, $2, $3, $4)", target_id, commercial_id,
                 body.model_dump(mode="json", exclude_unset=True, exclude={"updated_at"}), body.updated_at,
             )}
 
@@ -138,9 +147,9 @@ def register_commercial_routes(app, admin, writer, database, detail, require_loc
                          actor: Actor = Depends(writer)):
         require_local_assets()
         async with database(request, actor) as connection:
-            current = await detail(connection, public_id)
+            target_id = await project_uuid(connection, public_id)
             return {"data": await connection.fetchval(
-                "SELECT hub.bind_commercial_asset($1, $2, $3, $4)", UUID(current["id"]), commercial_id,
+                "SELECT hub.bind_commercial_asset($1, $2, $3, $4)", target_id, commercial_id,
                 body.model_dump(mode="json", exclude={"updated_at"}), body.updated_at,
             )}
 
@@ -149,8 +158,8 @@ def register_commercial_routes(app, admin, writer, database, detail, require_loc
                            request: Request, actor: Actor = Depends(writer)):
         require_local_assets()
         async with database(request, actor) as connection:
-            current = await detail(connection, public_id)
+            target_id = await project_uuid(connection, public_id)
             return {"data": await connection.fetchval(
-                "SELECT hub.unbind_commercial_asset($1, $2, $3, $4)", UUID(current["id"]), commercial_id,
+                "SELECT hub.unbind_commercial_asset($1, $2, $3, $4)", target_id, commercial_id,
                 binding_id, body.updated_at,
             )}

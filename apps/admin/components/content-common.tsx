@@ -243,8 +243,8 @@ export function InlineTranslateButton({ thaiText, englishText, fieldKey, maxLeng
   return <div className="inline-translation">
     <button ref={button} className="button secondary" type="button"
       disabled={disabled || pending || Boolean(blockedReason)} title={blockedReason || undefined}
+      aria-description={blockedReason || undefined}
       onClick={() => void translate()}>{pending ? "กำลังแปล…" : "แปลเป็นภาษาอังกฤษ"}</button>
-    {blockedReason && <span className="field-help">{blockedReason}</span>}
     {undo && englishText === undo.after && <button className="button secondary" type="button" disabled={disabled || pending}
       onClick={() => { onTranslated(undo.before); setUndo(null); setError(""); }}>ย้อนค่าก่อนแปล</button>}
     {pending && <span className="inline-translation-status" role="status">กำลังแปลภาษาไทยเป็นภาษาอังกฤษ</span>}
@@ -267,7 +267,9 @@ export function BilingualInput({ id, field, fieldKey, label, value, onChange, ro
   }
   return <div className="content-bilingual">
     <div className="content-input">
-      {titledCard ? <label htmlFor={`${id}-th`}>เนื้อหาภาษาไทย</label> : <ContentLabel htmlFor={`${id}-th`} field={field}>{name}</ContentLabel>}
+      <div className="bilingual-label-header">
+        {titledCard ? <label htmlFor={`${id}-th`}>เนื้อหาภาษาไทย</label> : <ContentLabel htmlFor={`${id}-th`} field={field}>{name}</ContentLabel>}
+      </div>
       {input("th")}
     </div>
     <div className="content-input">

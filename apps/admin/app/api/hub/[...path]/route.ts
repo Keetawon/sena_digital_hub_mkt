@@ -261,7 +261,7 @@ async function proxyRequest(request: NextRequest, context: { params: Promise<{ p
   const releaseStream = () => { if (streamTimer) clearTimeout(streamTimer); request.signal.removeEventListener("abort", cancelStream); };
   try {
     if (privateContent && !servedAuthority) authorityKey = await currentContentAuthority();
-    const apiTimeout = path === "v1/admin/content/translate-inline" ? 30_000 : path === "v1/me" ? 10_000 : 20_000;
+    const apiTimeout = path === "v1/admin/content/translate-inline" ? 30_000 : path === "v1/me" ? 10_000 : method !== "GET" ? 30_000 : 20_000;
     const upstream = await fetch(new URL(`${path}${request.nextUrl.search}`, `${base.origin}/`), {
       method, body, cache: "no-store", redirect: "error",
       headers,

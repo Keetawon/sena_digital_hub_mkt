@@ -8,7 +8,11 @@
 .content-toolbar, .content-actions, .content-tabs { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
 .content-label { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
 .inline-translation { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .5rem; min-width: 0; }
-.bilingual-english-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem .5rem; }
+.bilingual-label-header, .bilingual-english-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem .5rem; min-height: 44px; margin-bottom: .35rem; }
+.form-field .bilingual-label-header label,
+.form-field .bilingual-english-header label,
+.bilingual-label-header label,
+.bilingual-english-header label { margin-bottom: 0; }
 .inline-translation .button { min-height: 44px; }
 .inline-translation-error { flex-basis: 100%; margin: 0; color: var(--danger); overflow-wrap: anywhere; }
 .inline-translation-status { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -22,7 +26,16 @@
 .content-input input, .content-input textarea, .content-input select, .content-workspace > .content-toolbar select { width: 100%; max-width: 100%; border: 1px solid var(--line-strong); border-radius: .5rem; background: var(--surface); color: var(--ink); padding: .7rem .8rem; font: inherit; line-height: 1.6; }
 .content-input textarea, .form-field textarea { resize: vertical; field-sizing: content; overflow-wrap: anywhere; min-height: 44px; }
 .content-input input:read-only, .content-input input:disabled, .content-input textarea:read-only, .content-input textarea:disabled { background: var(--canvas); }
-.content-bilingual, .content-two-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.content-bilingual, .content-two-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: stretch; }
+.content-bilingual > .content-input,
+.content-bilingual > .content-field,
+.content-bilingual > .form-field { display: grid; grid-template-rows: auto minmax(0, 1fr); align-content: stretch; margin-bottom: 0; gap: 0; }
+.content-bilingual > .content-input > textarea,
+.content-bilingual > .content-field > textarea,
+.content-bilingual > .form-field > textarea { height: 100%; }
+.content-bilingual > .content-input > input,
+.content-bilingual > .content-field > input,
+.content-bilingual > .form-field > input { align-self: start; }
 .content-card-list { display: grid; gap: 1rem; }
 .content-card { padding: 1.2rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--surface); overflow-wrap: anywhere; }
 .content-card > p:first-child { margin-top: 0; }

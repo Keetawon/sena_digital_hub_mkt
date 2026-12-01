@@ -31,16 +31,22 @@ function PromotionTextPair({ id, label, thaiLabel, th, en, onThai, onEnglish, fi
 }) {
   const normalize = (input: string) => singleLine ? input.replace(/[\r\n]+/g, " ") : input;
   return <div className="content-bilingual">
-    <Field id={id} label={thaiLabel ?? `${label} (ภาษาไทย)`}>
+    <div className="content-field">
+      <div className="bilingual-label-header">
+        <label htmlFor={id}>{thaiLabel ?? `${label} (ภาษาไทย)`}</label>
+      </div>
       <textarea id={id} className="registry-input promo-autogrow" rows={singleLine ? 2 : 3} lang="th"
         value={th} maxLength={maxLength} required={required} aria-invalid={invalid} onChange={event => onThai(normalize(event.target.value))} />
-    </Field>
-    <Field id={`${id}-en`} label={`${label} (ภาษาอังกฤษ)`}>
-      <InlineTranslateButton thaiText={th} englishText={en} fieldKey={fieldKey} maxLength={maxLength}
-        disabled={disabled} singleLine={singleLine} onTranslated={onEnglish} />
+    </div>
+    <div className="content-field">
+      <div className="bilingual-english-header">
+        <label htmlFor={`${id}-en`}>{`${label} (ภาษาอังกฤษ)`}</label>
+        <InlineTranslateButton thaiText={th} englishText={en} fieldKey={fieldKey} maxLength={maxLength}
+          disabled={disabled} singleLine={singleLine} onTranslated={onEnglish} />
+      </div>
       <textarea id={`${id}-en`} className="registry-input promo-autogrow" rows={singleLine ? 2 : 3} lang="en"
         value={en} maxLength={maxLength} onChange={event => onEnglish(normalize(event.target.value))} />
-    </Field>
+    </div>
   </div>;
 }
 
@@ -97,7 +103,14 @@ export function PromotionEditor({ promotion: initialPromotion, projects, brands,
   function inclusionEdited() { setInclusionChanged(true); scopeChanged(); }
   function chooseTier(next: PromotionTier) { setTier(next); setTargets([]); setExcluded([]); setProgramme(""); setAllProjects(false); inclusionEdited(); }
   function benefit(index: number, patch: Partial<BenefitItem>) { setItems(previous => previous.map((item, i) => i === index ? { ...item, ...patch } : item)); changed(); }
-  function addBenefit(type = "other", label = "", unit = "") { if (items.length < 20) { setItems(previous => [...previous, { benefit_type: type, benefit_value: null, benefit_unit: unit || null, label: label ? { th: label } : {} }]); changed(); } }
+  function addBenefit(type = "other", label = "", unit = "") {
+    const preset = type !== "other" || Boolean(label) || Boolean(unit);
+    const nextItem: BenefitItem = { benefit_type: type, benefit_value: null, benefit_unit: unit || null, label: label ? { th: label } : {} };
+    const first = items[0];
+    const firstEmpty = items.length === 1 && first.benefit_type === "other" && (first.benefit_value == null || first.benefit_value === "") && !first.benefit_unit && !first.label?.th?.trim() && !first.label?.en?.trim();
+    if (preset && firstEmpty) { setItems([nextItem]); changed(); return; }
+    if (items.length < 20) { setItems(previous => [...previous, nextItem]); changed(); }
+  }
   useEffect(() => { if (excludeProject) onDirty(true); }, [excludeProject, onDirty]);
   useEffect(() => {
     if (promotion && !scopeOpen) { setScope(promotion.scope); setScopeError(""); setScopePending(false); return; }

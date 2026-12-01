@@ -440,9 +440,11 @@ export function ProjectDetail({ projectId, role, onDirtyChange, embeddedTab, onR
       },
       "aria-invalid": Boolean(fieldErrors[name]), "aria-describedby": [help ? `${name}-help` : "", fieldErrors[name] ? `${name}-error` : ""].filter(Boolean).join(" ") || undefined };
     return <div className="form-field">
-      <ContentLabel htmlFor={name} field={contentCatalog?.items.find(field => field.field_key === fieldKey)}>{labels[name]}</ContentLabel>
-      {sourceKey !== name && <InlineTranslateButton thaiText={draft![sourceKey]} englishText={draft![name]} fieldKey={fieldKey}
-        maxLength={maxLength} singleLine={singleLineExpand} disabled={common.disabled} canEdit={canEdit} onTranslated={change} />}
+      <div className={sourceKey !== name ? "bilingual-english-header" : "bilingual-label-header"}>
+        <ContentLabel htmlFor={name} field={contentCatalog?.items.find(field => field.field_key === fieldKey)}>{labels[name]}</ContentLabel>
+        {sourceKey !== name && <InlineTranslateButton thaiText={draft![sourceKey]} englishText={draft![name]} fieldKey={fieldKey}
+          maxLength={maxLength} singleLine={singleLineExpand} disabled={common.disabled} canEdit={canEdit} onTranslated={change} />}
+      </div>
       {multiline || singleLineExpand ? <textarea {...common} rows={singleLineExpand ? 1 : sourceKey === "website_content" ? 16 : sourceKey === "ad_disclaimer" ? 4 : 3} />
         : <input {...common} type="text" inputMode={coordinate ? "decimal" : undefined} />}
       {help && <p className="field-help" id={`${name}-help`}>{help}</p>}

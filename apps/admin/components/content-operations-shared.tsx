@@ -11,9 +11,40 @@ export const dateTime = (value: string | null | undefined): string => value && N
 export const localBangkok = (value: string | undefined): string => value ? new Date(new Date(value).getTime() + 7 * 3600000).toISOString().slice(0, 16) : "";
 export const bangkokISO = (value: string): string => `${value}${value.length === 16 ? ":00" : ""}+07:00`;
 export type Readiness = { ready: boolean; missing: { field: string; message: string }[] };
+const readinessFieldLabels: Record<string, string> = {
+  title: "ชื่อโปรโมชัน",
+  summary: "สรุปโปรโมชัน",
+  conditions_public: "เงื่อนไขที่เผยแพร่",
+  legal_terms: "ข้อกำหนดกฎหมาย",
+  disclaimer: "คำเตือน",
+  highlight_badge: "คำโปรยไฮไลต์",
+  unit_scope_note: "หมายเหตุยูนิต",
+  campaign_name: "ชื่อแคมเปญ",
+  banner: "ภาพแบนเนอร์",
+  starts_at: "เวลาเริ่มใช้สิทธิ์",
+  ends_at: "เวลาสิ้นสุดสิทธิ์",
+  benefit_items: "สิทธิประโยชน์",
+};
+function readinessFieldLabel(field: string): string | null {
+  const base = field.replace(/\.(?:th|en)$/, "");
+  return readinessFieldLabels[base] ?? null;
+}
 export function Ready({ value }: { value?: Readiness }) {
   if (!value) return <p>ยังไม่ได้ตรวจความพร้อม</p>;
-  return <div className="content-readiness"><strong>{value.ready ? "พร้อมเผยแพร่ตามการตรวจล่าสุด" : "ยังไม่พร้อมเผยแพร่"}</strong>{value.missing?.length > 0 && <ul>{value.missing.map((row, index) => <li key={`${row.field}-${index}`}>{row.message}</li>)}</ul>}</div>;
+  const grouped: { key: string; message: string; labels: string[] }[] = [];
+  const byMessage = new Map<string, { key: string; message: string; labels: string[] }>();
+  for (const row of value.missing ?? []) {
+    const label = readinessFieldLabel(row.field);
+    const existing = byMessage.get(row.message);
+    if (existing) {
+      if (label && !existing.labels.includes(label)) existing.labels.push(label);
+    } else {
+      const entry = { key: `${row.field}-${grouped.length}`, message: row.message, labels: label ? [label] : [] };
+      byMessage.set(row.message, entry);
+      grouped.push(entry);
+    }
+  }
+  return <div className="content-readiness"><strong>{value.ready ? "พร้อมเผยแพร่ตามการตรวจล่าสุด" : "ยังไม่พร้อมเผยแพร่"}</strong>{grouped.length > 0 && <ul>{grouped.map(row => <li key={row.key}>{row.message}{row.labels.length > 0 ? ` (${row.labels.join(", ")})` : ""}</li>)}</ul>}</div>;
 }
 export function ErrorSummary({ message, fields = [] }: { message: string; fields?: { id: string; label: string }[] }) {
   const node = useRef<HTMLDivElement>(null);

@@ -103,12 +103,12 @@ function TypeFields({ draft, onChange, models, disabled, prefix, sharedWith, edi
     <legend className="visually-hidden">รายละเอียดแบบขาย</legend>
     <div className="ct-match-grid">
       <div className="ct-match-specs">
-        <div className="ct-field-grid">
-          <div className="form-field"><label htmlFor={prefix + "-name"}>ชื่อแบบขาย (ไทย) <span aria-hidden="true">*</span></label>
+        <div className="ct-field-grid content-bilingual">
+          <div className="form-field"><div className="bilingual-label-header"><label htmlFor={prefix + "-name"}>ชื่อแบบขาย (ไทย) <span aria-hidden="true">*</span></label></div>
             <input id={prefix + "-name"} value={draft.name} required maxLength={200} onChange={event => set("name", event.target.value)} /></div>
-          <div className="form-field"><label htmlFor={prefix + "-name-en"}>ชื่อแบบขาย (อังกฤษ)</label>
+          <div className="form-field"><div className="bilingual-english-header"><label htmlFor={prefix + "-name-en"}>ชื่อแบบขาย (อังกฤษ)</label>
             <InlineTranslateButton thaiText={draft.name} englishText={draft.name_en} fieldKey="commercial_type.public_name" maxLength={200}
-              disabled={disabled} singleLine onTranslated={value => set("name_en", value)} />
+              disabled={disabled} singleLine onTranslated={value => set("name_en", value)} /></div>
             <input id={prefix + "-name-en"} value={draft.name_en} maxLength={200} onChange={event => set("name_en", event.target.value)} /></div>
         </div>
         <div className="form-field"><label htmlFor={prefix + "-form"}>ประเภทแบบขาย</label>
@@ -126,12 +126,12 @@ function TypeFields({ draft, onChange, models, disabled, prefix, sharedWith, edi
         })}</div>
         {editingExisting && <details>
           <summary>รายละเอียดแบบขาย</summary>
-          <div className="ct-field-grid">
-            <div className="form-field"><label htmlFor={prefix + "-description"}>รายละเอียด (ไทย)</label>
+          <div className="ct-field-grid content-bilingual">
+            <div className="form-field"><div className="bilingual-label-header"><label htmlFor={prefix + "-description"}>รายละเอียด (ไทย)</label></div>
               <textarea id={prefix + "-description"} rows={3} maxLength={4000} value={draft.description} onChange={event => set("description", event.target.value)} /></div>
-            <div className="form-field"><label htmlFor={prefix + "-description-en"}>รายละเอียด (อังกฤษ)</label>
+            <div className="form-field"><div className="bilingual-english-header"><label htmlFor={prefix + "-description-en"}>รายละเอียด (อังกฤษ)</label>
               <InlineTranslateButton thaiText={draft.description} englishText={draft.description_en} fieldKey="commercial_type.description"
-                maxLength={4000} disabled={disabled} onTranslated={value => set("description_en", value)} />
+                maxLength={4000} disabled={disabled} onTranslated={value => set("description_en", value)} /></div>
               <textarea id={prefix + "-description-en"} rows={3} maxLength={4000} value={draft.description_en} onChange={event => set("description_en", event.target.value)} /></div>
           </div>
         </details>}
@@ -459,15 +459,15 @@ function CommercialBindingExtras({ binding, setBinding, roomTags, storeys }: { b
   return <div className="ct-field-grid">
     <label>ประเภทห้องในภาพ<select value={binding.room_tag} onChange={e => setBinding({ ...binding, room_tag: e.target.value })}><option value="">ยังไม่ระบุ</option>{roomTags.map(tag => <option key={tag.code} value={tag.code}>{tag.label.th}</option>)}</select></label>
     {storeys != null && <label>ชั้นของแบบบ้าน<select value={binding.floor_number} onChange={e => setBinding({ ...binding, floor_number: e.target.value })}><option value="">ยังไม่ระบุ</option>{Array.from({ length: Math.min(storeys, 200) }, (_, i) => <option key={i + 1} value={i + 1}>ชั้น {i + 1}</option>)}</select></label>}
-    <label>คำบรรยายภาพ (ไทย)<textarea value={binding.caption_th} maxLength={2000} onChange={e => setBinding({ ...binding, caption_th: e.target.value })} /></label>
-    <div className="form-field"><label htmlFor={englishCaption}>คำบรรยายภาพ (อังกฤษ)</label>
+    <div className="form-field"><div className="bilingual-label-header"><label htmlFor={`${englishCaption}-th`}>คำบรรยายภาพ (ไทย)</label></div><textarea id={`${englishCaption}-th`} value={binding.caption_th} maxLength={2000} onChange={e => setBinding({ ...binding, caption_th: e.target.value })} /></div>
+    <div className="form-field"><div className="bilingual-english-header"><label htmlFor={englishCaption}>คำบรรยายภาพ (อังกฤษ)</label>
       <InlineTranslateButton thaiText={binding.caption_th} englishText={binding.caption_en} fieldKey="asset.caption" maxLength={2000}
-        onTranslated={caption_en => setBinding({ ...binding, caption_en })} />
+        onTranslated={caption_en => setBinding({ ...binding, caption_en })} /></div>
       <textarea id={englishCaption} lang="en" value={binding.caption_en} maxLength={2000} onChange={e => setBinding({ ...binding, caption_en: e.target.value })} />
     </div>
-    <div className="form-field"><label htmlFor={englishAlt}>คำอธิบายไฟล์ (อังกฤษ)</label>
+    <div className="form-field"><div className="bilingual-english-header"><label htmlFor={englishAlt}>คำอธิบายไฟล์ (อังกฤษ)</label>
       <InlineTranslateButton thaiText={binding.alt} englishText={binding.alt_en} fieldKey="asset.alt_text" maxLength={1000}
-        onTranslated={alt_en => setBinding({ ...binding, alt_en })} />
+        onTranslated={alt_en => setBinding({ ...binding, alt_en })} /></div>
       <textarea id={englishAlt} lang="en" value={binding.alt_en} maxLength={1000} onChange={e => setBinding({ ...binding, alt_en: e.target.value })} />
     </div>
   </div>;

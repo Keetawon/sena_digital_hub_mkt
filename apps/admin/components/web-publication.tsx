@@ -24,8 +24,8 @@ const issueLabels: Record<string, string> = { required_field: "ข้อมู�
 
 const pageKinds = { project: "โครงการ", brand: "แบรนด์", programme: "โปรแกรม", corporate: "องค์กร", article: "บทความ", location: "ทำเล" } as const;
 type PageKind = keyof typeof pageKinds;
-type EntityOption = { id: string; name: string; slug?: string | null };
-type EntitySource = { public_name?: { th?: string; en?: string }; public_project_id?: string; public_brand_id?: string; slug?: string | null };
+type EntityOption = { id: string; name: string; code?: string | null; slug?: string | null };
+type EntitySource = { public_name?: { th?: string; en?: string }; public_project_id?: string; public_brand_id?: string; rem_project_id?: string | null; slug?: string | null };
 
 function PageQuickStart({ pageKey, disabled, onKind, onPick }: {
   pageKey: string; disabled: boolean; onKind: (kind: PageKind | "") => void;
@@ -38,24 +38,27 @@ function PageQuickStart({ pageKey, disabled, onKind, onPick }: {
   const canView = entityKind === "project" ? permissions.can("projects") : entityKind === "brand" && permissions.can("brands");
   const scope = canView ? authority + ":" + entityKind : null;
   const [search, setSearch] = useState("");
-  const [options, setOptions] = useState<{ scope: string; items: EntityOption[] | null } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [options, setOptions] = useState<{ scope: string; items: EntityOption[] | null; error?: string } | null>(null);
   useEffect(() => {
     if (!scope || !entityKind) return;
     let active = true;
-    request<EntitySource[]>(entityKind === "project" ? "v1/admin/projects" : "v1/admin/brands")
+    request<EntitySource[]>(entityKind === "project" ? "v1/admin/projects?summary=1" : "v1/admin/brands")
       .then(rows => {
         if (!active) return;
         setOptions({ scope, items: rows.flatMap(row => {
           const id = entityKind === "project" ? row.public_project_id : row.public_brand_id;
-          return id ? [{ id, name: row.public_name?.th || row.public_name?.en || id, slug: row.slug }] : [];
+          return id ? [{ id, name: row.public_name?.th || row.public_name?.en || id, code: row.rem_project_id ?? null, slug: row.slug ?? null }] : [];
         }) });
       })
-      .catch(() => { if (active) setOptions({ scope, items: null }); });
+      .catch(failure => { if (active) setOptions({ scope, items: null, error: errorMessage(failure) }); });
     return () => { active = false; };
-  }, [entityKind, scope]);
-  const items = options?.scope === scope ? options?.items : undefined;
+  }, [entityKind, scope, attempt]);
+  const currentOptions = options?.scope === scope ? options : undefined;
+  const items = currentOptions?.items;
+  const loadError = currentOptions?.error ?? "";
   const query = search.trim().toLocaleLowerCase("th");
-  const filtered = items?.filter(option => [option.id, option.name, option.slug].some(value => value?.toLocaleLowerCase("th").includes(query)));
+  const filtered = items?.filter(option => [option.id, option.name, option.code, option.slug].some(value => value?.toLocaleLowerCase("th").includes(query)));
   const picked = items?.find(option => pageKey === entityKind + ":" + option.id);
 
   return <fieldset className="web-page-quick-start" disabled={disabled}>
@@ -66,7 +69,11 @@ function PageQuickStart({ pageKey, disabled, onKind, onPick }: {
           <option value="">เลือกประเภท</option>{Object.entries(pageKinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </label>
-      {scope && items === undefined && <p className="field-help" role="status">กำลังโหลดรายชื่อ…</p>}
+      {scope && currentOptions === undefined && <p className="field-help" role="status">กำลังโหลดรายชื่อ…</p>}
+      {entityKind && scope && items === null && <div className="notice error" role="alert">
+        <span>โหลดรายชื่อ{pageKinds[entityKind]}ไม่สำเร็จ{loadError ? `: ${loadError}` : ""}</span>{" "}
+        <button type="button" className="button secondary" onClick={() => { setOptions(null); setAttempt(value => value + 1); }}>ลองโหลดรายชื่ออีกครั้ง</button>
+      </div>}
       {entityKind && scope && items && items.length > 0 && <>
         <label className="content-input">ค้นหา{pageKinds[entityKind]}
           <input type="search" value={search} onChange={event => setSearch(event.target.value)}
@@ -79,7 +86,7 @@ function PageQuickStart({ pageKey, disabled, onKind, onPick }: {
               if (option) onPick(entityKind, option);
             }}>
             <option value="">{filtered?.length ? "เลือกจากรายชื่อ" : "ไม่พบตามคำค้น"}</option>
-            {filtered?.map(option => <option key={option.id} value={option.id}>{option.name}{option.name === option.id ? "" : ` · ${option.id}`}</option>)}
+            {filtered?.map(option => <option key={option.id} value={option.id}>{option.name}{option.code ? ` (${option.code})` : option.name === option.id ? "" : ` · ${option.id}`}</option>)}
           </select>
         </label>
       </>}

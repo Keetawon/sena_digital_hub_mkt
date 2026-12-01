@@ -103,9 +103,6 @@
 }
 
 .ct-coverage-bar {
-  position: sticky;
-  inset-block-start: calc(var(--workspace-topbar-height, 0px) + var(--workspace-mini-height, 0px));
-  z-index: 1;
   margin-block: 0.75rem;
   padding: 0.75rem;
   border: 1px solid var(--line-strong);
