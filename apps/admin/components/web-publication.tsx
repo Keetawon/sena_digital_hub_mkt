@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useHubPermissions } from "./accounts";
 import { ContentWorkflow } from "./content-workflow";
+import { capabilityKey } from "@/lib/hub-permissions";
 import { workspaceText } from "@/lib/unified-workspace";
 import { workflowText } from "@/lib/content-workflow";
 import { request } from "./hub-request";
@@ -21,6 +22,72 @@ const empty: Config = { url: "/", locales: ["th", "en"], ai_policy: "no_ai", max
 const states: Record<string, string> = { IN_REVIEW: "รอเผยแพร่", PUBLISHED: "เผยแพร่แล้ว", RETURNED: "ส่งกลับ" };
 const issueLabels: Record<string, string> = { required_field: "ข้อมูลที่จำเป็นยังไม่ครบ", faq_conflict_or_lint: "คำตอบ FAQ ซ้ำหรือไม่ผ่านการตรวจ", faq_not_submitted: "FAQ ยังไม่ส่งตรวจ", section_not_submitted: "เนื้อหายังไม่ส่งตรวจ", article_not_approved: "บทความยังไม่อนุมัติ", article_reference_unavailable: "เนื้อหาที่บทความอ้างอิงไม่พร้อม", faq_applicability_changed: "รายชื่อเฟสที่ใช้คำตอบเปลี่ยนแล้ว" };
 
+const pageKinds = { project: "โครงการ", brand: "แบรนด์", programme: "โปรแกรม", corporate: "องค์กร", article: "บทความ", location: "ทำเล" } as const;
+type PageKind = keyof typeof pageKinds;
+type EntityOption = { id: string; name: string; slug?: string | null };
+type EntitySource = { public_name?: { th?: string; en?: string }; public_project_id?: string; public_brand_id?: string; slug?: string | null };
+
+function PageQuickStart({ pageKey, disabled, onKind, onPick }: {
+  pageKey: string; disabled: boolean; onKind: (kind: PageKind | "") => void;
+  onPick: (kind: "project" | "brand", option: EntityOption) => void;
+}) {
+  const permissions = useHubPermissions(), authority = capabilityKey(permissions.account);
+  const prefix = pageKey.split(":")[0];
+  const kind = Object.hasOwn(pageKinds, prefix) ? prefix as PageKind : "";
+  const entityKind = kind === "project" || kind === "brand" ? kind : null;
+  const canView = entityKind === "project" ? permissions.can("projects") : entityKind === "brand" && permissions.can("brands");
+  const scope = canView ? authority + ":" + entityKind : null;
+  const [search, setSearch] = useState("");
+  const [options, setOptions] = useState<{ scope: string; items: EntityOption[] | null } | null>(null);
+  useEffect(() => {
+    if (!scope || !entityKind) return;
+    let active = true;
+    request<EntitySource[]>(entityKind === "project" ? "v1/admin/projects" : "v1/admin/brands")
+      .then(rows => {
+        if (!active) return;
+        setOptions({ scope, items: rows.flatMap(row => {
+          const id = entityKind === "project" ? row.public_project_id : row.public_brand_id;
+          return id ? [{ id, name: row.public_name?.th || row.public_name?.en || id, slug: row.slug }] : [];
+        }) });
+      })
+      .catch(() => { if (active) setOptions({ scope, items: null }); });
+    return () => { active = false; };
+  }, [entityKind, scope]);
+  const items = options?.scope === scope ? options?.items : undefined;
+  const query = search.trim().toLocaleLowerCase("th");
+  const filtered = items?.filter(option => [option.id, option.name, option.slug].some(value => value?.toLocaleLowerCase("th").includes(query)));
+  const picked = items?.find(option => pageKey === entityKind + ":" + option.id);
+
+  return <fieldset className="web-page-quick-start" disabled={disabled}>
+    <legend>เริ่มตั้งค่าหน้าเว็บ</legend>
+    <div className="web-page-quick-fields">
+      <label className="content-input">ประเภทหน้าเว็บ
+        <select value={kind} onChange={event => { setSearch(""); onKind(event.target.value as PageKind | ""); }}>
+          <option value="">เลือกประเภท</option>{Object.entries(pageKinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </label>
+      {scope && items === undefined && <p className="field-help" role="status">กำลังโหลดรายชื่อ…</p>}
+      {entityKind && scope && items && items.length > 0 && <>
+        <label className="content-input">ค้นหา{pageKinds[entityKind]}
+          <input type="search" value={search} onChange={event => setSearch(event.target.value)}
+            onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} />
+        </label>
+        <label className="content-input">เลือก{pageKinds[entityKind]} (ถ้าต้องการ)
+          <select value={picked && filtered?.some(option => option.id === picked.id) ? picked.id : ""}
+            onChange={event => {
+              const option = items.find(item => item.id === event.target.value);
+              if (option) onPick(entityKind, option);
+            }}>
+            <option value="">{filtered?.length ? "เลือกจากรายชื่อ" : "ไม่พบตามคำค้น"}</option>
+            {filtered?.map(option => <option key={option.id} value={option.id}>{option.name}{option.name === option.id ? "" : ` · ${option.id}`}</option>)}
+          </select>
+        </label>
+      </>}
+    </div>
+    <p className="field-help">เลือกจากรายชื่อเพื่อเติมรหัสและแนะนำที่อยู่หน้าเว็บ หรือกรอกข้อมูลด้านล่างเอง</p>
+  </fieldset>;
+}
+
 function changes(before: unknown, after: unknown, path = ""): string[] {
   if (JSON.stringify(before) === JSON.stringify(after)) return [];
   if (!before || !after || typeof before !== "object" || typeof after !== "object" || Array.isArray(before) || Array.isArray(after)) return [path || "เนื้อหาทั้งหน้า"];
@@ -33,7 +100,7 @@ export function WebPublication({ onEditingChange, configurationOnly = false }: {
   const authority = JSON.stringify(permissions.capabilities);
   const [workspace, setWorkspace] = useState<Workspace | null>(null), [review, setReview] = useState<Review | null>(null);
   const [draft, setDraft] = useState<Config | null>(null), [key, setKey] = useState(""), [revision, setRevision] = useState(0);
-  const form = useRef<HTMLFormElement>(null), opened = useRef("");
+  const form = useRef<HTMLFormElement>(null), opened = useRef(""), suggestedUrl = useRef<string | null>(null);
   const [draftId, setDraftId] = useState<string | null>(null), [workflowOwners, setWorkflowOwners] = useState<Set<string>>(() => new Set());
   const workflowBusy = workflowOwners.size > 0;
   const workflowEditing = (key: string, value: boolean) => setWorkflowOwners(owners => { if (owners.has(key) === value) return owners; const next = new Set(owners); if (value) next.add(key); else next.delete(key); return next; });
@@ -53,7 +120,30 @@ export function WebPublication({ onEditingChange, configurationOnly = false }: {
     return () => { active = false; };
   }, [selected, locale, authority, configurationOnly]);
   async function action(work: () => Promise<void>) { if (pending || workflowBusy) return; setPending(true); setError(""); setNotice(""); try { await work(); } catch (error) { setError(errorMessage(error)); } finally { setPending(false); } }
-  function edit(page?: Page) { if (!canEdit || pending || workflowBusy) return; setDraftId(page?.id ?? null); setKey(page?.page_key ?? ""); setRevision(page?.revision ?? 0); setDraft(page ? { url: page.url, locales: page.locales, ai_policy: page.ai_policy, max_faq_items: page.max_faq_items, project_ids: page.project_ids } : structuredClone(empty)); }
+  function edit(page?: Page) { if (!canEdit || pending || workflowBusy) return; suggestedUrl.current = null; setDraftId(page?.id ?? null); setKey(page?.page_key ?? ""); setRevision(page?.revision ?? 0); setDraft(page ? { url: page.url, locales: page.locales, ai_policy: page.ai_policy, max_faq_items: page.max_faq_items, project_ids: page.project_ids } : structuredClone(empty)); }
+  function selectKind(kind: PageKind | "") {
+    if (revision !== 0 || !canEdit || pending || workflowBusy) return;
+    const priorUrl = suggestedUrl.current;
+    suggestedUrl.current = null;
+    setKey(kind ? kind + ":" : "");
+    setDraft(current => current && {
+      ...current, url: current.url === priorUrl ? "/" : current.url,
+      project_ids: kind === "project" ? current.project_ids : [],
+    });
+  }
+
+  function selectEntity(kind: "project" | "brand", option: EntityOption) {
+    if (revision !== 0 || !canEdit || pending || workflowBusy) return;
+    const priorUrl = suggestedUrl.current;
+    const url = `/${kind === "project" ? "projects" : "brands"}/${encodeURIComponent(option.slug?.trim() || option.id)}`;
+    suggestedUrl.current = url;
+    setKey(kind + ":" + option.id);
+    setDraft(current => current && {
+      ...current, url: !current.url.trim() || current.url === "/" || current.url === priorUrl ? url : current.url,
+      project_ids: kind === "project" ? [...new Set([...current.project_ids, option.id])] : [],
+    });
+  }
+
   const requestedPage = location.params.get("page"), requestedItem = location.params.get("item"), requestedField = location.params.get("field");
   useEffect(() => {
     if (!workspace || draft || !canEdit || !(requestedPage || requestedItem)) return;
@@ -68,8 +158,9 @@ export function WebPublication({ onEditingChange, configurationOnly = false }: {
     <header className="content-toolbar"><div><h2>{configurationOnly ? workspaceText.settings : "เผยแพร่เว็บไซต์"}</h2>{!configurationOnly && <p>เตรียมทุกหน้าที่เปลี่ยน แล้วให้ผู้มีสิทธิ์อีกคนตรวจและเผยแพร่พร้อมกัน</p>}</div>{canEdit && !draft && <button className="button secondary" disabled={pending || workflowBusy} onClick={() => edit()}>ลงทะเบียนหน้าเว็บ</button>}</header>
     {error && <p className="notice error" role="alert">{error}</p>}{notice && <p className="notice success" role="status">{notice}</p>}
     {!workspace && !error && <p role="status">กำลังโหลดรายการหน้าเว็บ…</p>}
-    {draft && <form ref={form} inert={workflowBusy} className="content-card" onSubmit={event => { event.preventDefault(); void action(async () => { await request(`v1/admin/web/pages/${key}`, "PUT", { expected_revision: revision, config: draft }); setDraft(null); await reload(); setNotice("บันทึกหน้าเว็บแล้ว ยังไม่เผยแพร่"); }); }}>
+    {draft && <form ref={form} inert={workflowBusy} className="content-card web-page-form" onSubmit={event => { event.preventDefault(); void action(async () => { await request(`v1/admin/web/pages/${key}`, "PUT", { expected_revision: revision, config: draft }); setDraft(null); await reload(); setNotice("บันทึกหน้าเว็บแล้ว ยังไม่เผยแพร่"); }); }}>
       <h3>{revision ? "ตั้งค่าหน้าเว็บ" : "หน้าเว็บใหม่"}</h3>
+      {revision === 0 && <PageQuickStart pageKey={key} disabled={!canEdit || pending || workflowBusy} onKind={selectKind} onPick={selectEntity} />}
       <label className="content-input">รหัสหน้าเว็บ<input value={key} disabled={revision > 0 || !canEdit || pending} required pattern="(project|brand|programme|corporate|article|location):[A-Za-z0-9][A-Za-z0-9_\-]{0,127}" onChange={e => setKey(e.target.value)} /><small>เช่น project:รหัสสาธารณะ หรือ article:ชื่อบทความในที่อยู่เว็บ</small></label>
       <label className="content-input">ที่อยู่หน้าเว็บ<input data-workspace-field="page.url" value={draft.url} required maxLength={500} disabled={!canEdit || pending} onChange={e => setDraft({ ...draft, url: e.target.value })} /></label>
       {key.startsWith("project:") && <label className="content-input">รหัสสาธารณะของแต่ละเฟส<textarea value={draft.project_ids.join("\n")} disabled={!canEdit || pending} onChange={e => setDraft({ ...draft, project_ids: e.target.value.split(/\s+/).filter(Boolean) })} /><small>หนึ่งรหัสต่อบรรทัด แต่ละเฟสแสดงข้อเท็จจริงและข้อกำหนดแยกกัน</small></label>}
