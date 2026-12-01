@@ -538,6 +538,16 @@
       "name": "202612010107_inline_promotion_article_uploads.sql",
       "canonical_sha256": "3c6ba3b277c2b9f3800068733366832cd74808c2be3ae48c81d1e149a6748c6d",
       "executed_sha256": "3c6ba3b277c2b9f3800068733366832cd74808c2be3ae48c81d1e149a6748c6d"
+    },
+    {
+      "name": "202612010108_fix_0106_set_helpers.sql",
+      "canonical_sha256": "dffe1a8f0e1935f9292d584cc30b444de5a45e12098e1f969bfe09fe4a280a81",
+      "executed_sha256": "dffe1a8f0e1935f9292d584cc30b444de5a45e12098e1f969bfe09fe4a280a81"
+    },
+    {
+      "name": "202612010109_fix_workspace_home_media_alias.sql",
+      "canonical_sha256": "ef04325197fc9837e0ca37ffc782a437d4083fe2051544c076ca3388db1def60",
+      "executed_sha256": "ef04325197fc9837e0ca37ffc782a437d4083fe2051544c076ca3388db1def60"
     }
   ]
 }
