@@ -548,6 +548,21 @@
       "name": "202612010109_fix_workspace_home_media_alias.sql",
       "canonical_sha256": "ef04325197fc9837e0ca37ffc782a437d4083fe2051544c076ca3388db1def60",
       "executed_sha256": "ef04325197fc9837e0ca37ffc782a437d4083fe2051544c076ca3388db1def60"
+    },
+    {
+      "name": "202612010110_sub500ms_workspace_home.sql",
+      "canonical_sha256": "c461e66563c41d5ae5437940f659445a2843c12064d8e8139346247ef4a5dc73",
+      "executed_sha256": "c461e66563c41d5ae5437940f659445a2843c12064d8e8139346247ef4a5dc73"
+    },
+    {
+      "name": "202612010111_subsecond_home_final.sql",
+      "canonical_sha256": "eb60fe6087cff06bad116c24b3df595d94529afee0512ee59bb82fd34e51097c",
+      "executed_sha256": "eb60fe6087cff06bad116c24b3df595d94529afee0512ee59bb82fd34e51097c"
+    },
+    {
+      "name": "202612010112_subsecond_home_loops.sql",
+      "canonical_sha256": "ada7dce43ac4db12b2b2ce694c70ca522fc97dc143b629e1a5c7fbce82ed6cb4",
+      "executed_sha256": "ada7dce43ac4db12b2b2ce694c70ca522fc97dc143b629e1a5c7fbce82ed6cb4"
     }
   ]
 }
